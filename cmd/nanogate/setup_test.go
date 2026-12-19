@@ -71,6 +71,7 @@ func TestNormalizeUpstreamBaseURL(t *testing.T) {
 		t.Fatalf("normalized URL = %q", got)
 	}
 	for _, invalid := range []string{
+		"",
 		"ftp://example.com",
 		"https://user:secret@example.com",
 		"https://example.com?token=secret",

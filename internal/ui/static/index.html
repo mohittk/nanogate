@@ -9,6 +9,8 @@
     * { box-sizing:border-box; }
     body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 ui-sans-serif,system-ui,sans-serif; }
     header { display:flex; align-items:center; justify-content:space-between; padding:18px 24px; border-bottom:1px solid var(--line); }
+    .brand { display:flex; align-items:center; gap:10px; }
+    .brand-mark { width:28px; height:28px; }
     h1,h2,h3 { margin:0; } h1 { font-size:18px; } h2 { font-size:15px; }
     main { max-width:1400px; margin:auto; padding:24px; }
     .cards { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:12px; margin-bottom:18px; }
@@ -27,7 +29,17 @@
   </style>
 </head>
 <body data-default-model="">
-  <header><h1>NanoGate</h1><span class="muted">Live replay debugger</span></header>
+  <header>
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true">
+        <path d="M27 101V57a37 37 0 0 1 74 0v44" fill="none" stroke="#6ee7b7" stroke-width="9" stroke-linecap="round"/>
+        <path d="M43 101V64a21 21 0 0 1 42 0v37" fill="none" stroke="#7dd3fc" stroke-width="7" stroke-linecap="round"/>
+        <path d="M43 101h42" fill="none" stroke="#edf2ff" stroke-width="7" stroke-linecap="round"/>
+      </svg>
+      <h1>NanoGate</h1>
+    </div>
+    <span class="muted">Local AI gateway - budgets, loops, privacy</span>
+  </header>
   <main>
     <section class="cards">
       <div class="card"><span class="muted">Requests</span><strong id="requests">0</strong></div>

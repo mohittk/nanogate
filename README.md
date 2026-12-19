@@ -1,6 +1,26 @@
-# NanoGate
+<div align="center">
+  <img src="docs/assets/nanogate-mark.svg" alt="NanoGate gate mark" width="88">
+  <h1>NanoGate</h1>
+  <p><strong>Keep AI agents on budget. Catch runaway loops before they run up your model bill.</strong></p>
+</div>
 
-NanoGate is a local-first, OpenAI-compatible LLM proxy for controlling agent spend and behavior. It adds per-session budget limits, runaway-loop detection, reversible PII redaction, and a SQLite-backed cache without requiring Redis, PostgreSQL, or a separate database server.
+![NanoGate sits between an AI agent and its model provider, applying local budget, loop, privacy, and cache guardrails.](docs/assets/nanogate-social-preview.png)
+
+NanoGate is a local-first, OpenAI-compatible gateway for developers running coding agents and other LLM-powered tools. Point an existing client at NanoGate and it forwards requests to your provider while applying configurable spend and behavior guardrails on your machine.
+
+## Why use NanoGate?
+
+An agent can make many model calls while retrying, exploring, or getting stuck in a loop. Provider dashboards show usage after the fact; NanoGate adds controls in the request path:
+
+| What you want to prevent or see | What NanoGate does |
+| --- | --- |
+| One task making too many calls | Applies per-session budget caps using configured model prices. |
+| Repeated prompts burning tokens | Detects similar prompts and temporarily breaks runaway loops. |
+| Sensitive strings sent upstream | Optionally redacts supported patterns before forwarding and restores them in the response. |
+| Repeated eligible requests | Caches eligible deterministic responses locally in SQLite. |
+| Usage that's hard to inspect | Shows request history, estimated spend, cache hits, and loop events in a local dashboard. |
+
+NanoGate is useful when you want these guardrails without sending prompts through a separately hosted gateway or running a database server. It does not replace your model provider or its billing: cost figures are estimates, and budget enforcement depends on accurate model pricing being configured.
 
 ## Install on macOS
 
@@ -24,7 +44,7 @@ Run the guided setup:
 nanogate setup
 ```
 
-Setup asks for an OpenAI-compatible upstream URL, model ID, pricing currency, and API key. It hides API-key input and stores the key in the macOS Keychain; the generated configuration contains only a Keychain reference. Krutrim is the default upstream. The wizard also offers known model prices and supports entering prices in USD or INR.
+Setup asks you to enter your OpenAI-compatible upstream URL and model ID, then your pricing currency and API key. No provider is preselected. API-key input is hidden and the key is stored in the macOS Keychain; the generated configuration contains only a Keychain reference. The wizard offers known model prices and supports entering prices in USD or INR.
 
 Start NanoGate:
 

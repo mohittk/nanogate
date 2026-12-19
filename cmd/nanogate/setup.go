@@ -50,15 +50,18 @@ func setup(args []string) {
 	}
 
 	reader := bufio.NewReader(os.Stdin)
-	baseURL, err := promptLine(reader, os.Stdout, "OpenAI-compatible upstream base URL (omit /v1)", "https://cloud.olakrutrim.com")
+	baseURL, err := promptLine(reader, os.Stdout, "OpenAI-compatible upstream base URL (omit /v1)", "")
 	if err != nil {
 		log.Fatal(err)
+	}
+	if strings.TrimSpace(baseURL) == "" {
+		log.Fatal("upstream base URL is required")
 	}
 	baseURL, err = normalizeUpstreamBaseURL(baseURL)
 	if err != nil {
 		log.Fatal(err)
 	}
-	model, err := promptLine(reader, os.Stdout, "Default model ID", "gemma-4-E4B-it")
+	model, err := promptLine(reader, os.Stdout, "Default model ID", "")
 	if err != nil {
 		log.Fatal(err)
 	}
