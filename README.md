@@ -14,6 +14,8 @@ brew install nanogate
 
 The tap is public, so no GitHub login or API token is needed. Homebrew 7 asks you to trust a third-party tap once; review the public repository before trusting it. The Formula builds NanoGate from source, with Homebrew installing Go as a build dependency. No Apple account or Go commands are needed. Later installs use `brew install nanogate`; updates use `brew upgrade nanogate`.
 
+The macOS release archives are unsigned and may be blocked by Gatekeeper; use the Homebrew Formula on macOS.
+
 ## First run
 
 Run the guided setup:
