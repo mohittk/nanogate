@@ -14,7 +14,7 @@ brew install --cask nanogate
 
 The tap and release assets are public, so no GitHub login or API token is needed. Homebrew 7 requires explicitly trusting third-party taps once; review the public tap before trusting it. Afterward, installs and upgrades use `brew install --cask nanogate` and `brew upgrade --cask nanogate`.
 
-The macOS binaries are not yet Developer ID signed or notarized. Gatekeeper may warn or block the first launch.
+The v0.1.0 macOS binary is not Developer ID signed or notarized; Gatekeeper rejected it during testing. The Homebrew install succeeds, but a signed and notarized release is required for reliable macOS execution.
 
 ## First run
 
@@ -136,3 +136,5 @@ go build ./cmd/nanogate
 ```
 
 GitHub Actions runs tests and cross-builds macOS, Linux, and Windows binaries. Version tags produce release archives and checksums, and update the Homebrew Cask in this repository.
+
+Signed macOS releases require an Apple Developer ID Application certificate and an App Store Connect API key. Configure these GitHub Actions repository secrets before creating another release: `MACOS_SIGN_P12` (base64-encoded `.p12`), `MACOS_SIGN_PASSWORD`, `MACOS_NOTARY_KEY` (base64-encoded `.p8`), `MACOS_NOTARY_KEY_ID`, and `MACOS_NOTARY_ISSUER_ID`. The release workflow fails early if any are missing.
