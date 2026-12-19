@@ -12,6 +12,8 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
+      - name: Configure Git for SHA-256 object IDs
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0

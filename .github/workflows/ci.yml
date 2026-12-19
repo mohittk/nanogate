@@ -13,6 +13,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      - name: Configure Git for SHA-256 object IDs
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
@@ -30,6 +32,8 @@ jobs:
         goos: [darwin, linux, windows]
         goarch: [amd64, arm64]
     steps:
+      - name: Configure Git for SHA-256 object IDs
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
