@@ -50,49 +50,6 @@ homebrew_casks:
       - nanogate
     binaries:
       - nanogate
-    custom_block: |
-      require "download_strategy"
-
-      class NanoGatePrivateRepositoryReleaseDownloadStrategy < CurlDownloadStrategy
-        def initialize(url, name, version, **meta)
-          @url = url
-          parse_url_pattern
-          set_github_token
-          meta[:headers] ||= []
-          meta[:headers] << "Accept: application/octet-stream"
-          meta[:headers] << "Authorization: Bearer #{@github_token}"
-          api_url = "https://api.github.com/repos/#{@owner}/#{@repo}/releases/assets/#{asset_id}"
-          super(api_url, name, version, **meta)
-        end
-
-        def parse_url_pattern
-          url_pattern = %r{https://github.com/([^/]+)/([^/]+)/releases/download/([^/]+)/(\S+)}
-          raise CurlDownloadStrategyError, "Invalid release asset URL" unless @url =~ url_pattern
-
-          _, @owner, @repo, @tag, @filename = *@url.match(url_pattern)
-        end
-
-        def download_url
-          "https://#{@github_token}@api.github.com/repos/#{@owner}/#{@repo}/releases/assets/#{asset_id}"
-        end
-
-        private
-
-        def set_github_token
-          @github_token = ENV["HOMEBREW_GITHUB_API_TOKEN"]
-          raise CurlDownloadStrategyError, "HOMEBREW_GITHUB_API_TOKEN is required." unless @github_token
-
-          GitHub.repository(@owner, @repo)
-        end
-
-        def asset_id
-          @asset_id ||= GitHub.get_release(@owner, @repo, @tag)["assets"]
-                              .find { |asset| asset["name"] == @filename }
-                              .fetch("id") { raise CurlDownloadStrategyError, "Release asset not found" }
-        end
-      end
-    url:
-      using: NanoGatePrivateRepositoryReleaseDownloadStrategy
     repository:
       owner: mohittk
       name: nanogate

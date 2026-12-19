@@ -7,15 +7,13 @@ NanoGate is a local-first, OpenAI-compatible LLM proxy for controlling agent spe
 After a release is published, install the Homebrew Cask:
 
 ```bash
-gh auth login
-gh auth setup-git
 brew tap mohittk/nanogate https://github.com/mohittk/nanogate.git
-HOMEBREW_GITHUB_API_TOKEN="$(gh auth token)" brew install --cask mohittk/nanogate/nanogate
+brew install --cask nanogate
 ```
 
-The source repository and release assets are private. Use an authenticated GitHub account with repository read access; Homebrew needs its token to read private release assets. The command passes the token to that Homebrew process without putting its value in shell history.
+The tap is public, so no GitHub login or API token is needed. Tap once; future installs and upgrades can use `brew install --cask nanogate` and `brew upgrade --cask nanogate`.
 
-The macOS binaries are not yet Developer ID signed or notarized. Gatekeeper may warn or block the first launch; signing and notarization are still needed before broad public distribution.
+The macOS binaries are not yet Developer ID signed or notarized. Gatekeeper may warn or block the first launch.
 
 ## First run
 
@@ -136,4 +134,4 @@ go vet ./...
 go build ./cmd/nanogate
 ```
 
-GitHub Actions runs tests and cross-builds macOS, Linux, and Windows binaries. Version tags produce release archives and checksums, and update the Homebrew Cask in the private repository.
+GitHub Actions runs tests and cross-builds macOS, Linux, and Windows binaries. Version tags produce release archives and checksums, and update the Homebrew Cask in this repository.
