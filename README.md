@@ -4,17 +4,15 @@ NanoGate is a local-first, OpenAI-compatible LLM proxy for controlling agent spe
 
 ## Install on macOS
 
-After a release is published, install the Homebrew Cask:
+Install NanoGate from its public Homebrew tap:
 
 ```bash
 brew tap mohittk/nanogate https://github.com/mohittk/nanogate.git
 brew trust mohittk/nanogate
-brew install --cask nanogate
+brew install nanogate
 ```
 
-The tap and release assets are public, so no GitHub login or API token is needed. Homebrew 7 requires explicitly trusting third-party taps once; review the public tap before trusting it. Afterward, installs and upgrades use `brew install --cask nanogate` and `brew upgrade --cask nanogate`.
-
-The v0.1.0 macOS binary is not Developer ID signed or notarized; Gatekeeper rejected it during testing. The Homebrew install succeeds, but a signed and notarized release is required for reliable macOS execution.
+The tap is public, so no GitHub login or API token is needed. Homebrew 7 asks you to trust a third-party tap once; review the public repository before trusting it. The Formula builds NanoGate from source, with Homebrew installing Go as a build dependency. No Apple account or Go commands are needed. Later installs use `brew install nanogate`; updates use `brew upgrade nanogate`.
 
 ## First run
 
@@ -32,7 +30,7 @@ Start NanoGate:
 nanogate start
 ```
 
-This starts the proxy in the foreground and opens `http://127.0.0.1:8080/ui` in your browser. Leave the terminal open while using NanoGate; press Ctrl-C to stop it. No Go installation is needed for Homebrew users.
+This starts the proxy in the foreground and opens `http://127.0.0.1:8080/ui` in your browser. Leave the terminal open while using NanoGate; press Ctrl-C to stop it. You do not need to install Go or run Go commands yourself; Homebrew handles the build dependency.
 
 ## Send a request
 
@@ -135,6 +133,4 @@ go vet ./...
 go build ./cmd/nanogate
 ```
 
-GitHub Actions runs tests and cross-builds macOS, Linux, and Windows binaries. Version tags produce release archives and checksums, and update the Homebrew Cask in this repository.
-
-Signed macOS releases require an Apple Developer ID Application certificate and an App Store Connect API key. Configure these GitHub Actions repository secrets before creating another release: `MACOS_SIGN_P12` (base64-encoded `.p12`), `MACOS_SIGN_PASSWORD`, `MACOS_NOTARY_KEY` (base64-encoded `.p8`), `MACOS_NOTARY_KEY_ID`, and `MACOS_NOTARY_ISSUER_ID`. The release workflow fails early if any are missing.
+GitHub Actions runs tests and cross-builds macOS, Linux, and Windows binaries. Version tags produce release archives and checksums. The Homebrew Formula currently tracks v0.1.0 and must be updated when publishing a newer release.

@@ -36,21 +36,6 @@ checksum:
   name_template: checksums.txt
   algorithm: sha256
 
-notarize:
-  macos:
-    - enabled: '{{ isEnvSet "MACOS_SIGN_P12" }}'
-      ids:
-        - nanogate
-      sign:
-        certificate: "{{ .Env.MACOS_SIGN_P12 }}"
-        password: "{{ .Env.MACOS_SIGN_PASSWORD }}"
-      notarize:
-        issuer_id: "{{ .Env.MACOS_NOTARY_ISSUER_ID }}"
-        key_id: "{{ .Env.MACOS_NOTARY_KEY_ID }}"
-        key: "{{ .Env.MACOS_NOTARY_KEY }}"
-        wait: true
-        timeout: 20m
-
 changelog:
   sort: asc
   filters:
@@ -58,19 +43,3 @@ changelog:
       - "^docs:"
       - "^test:"
       - "^chore:"
-
-homebrew_casks:
-  - name: nanogate
-    ids:
-      - nanogate
-    binaries:
-      - nanogate
-    repository:
-      owner: mohittk
-      name: nanogate
-      branch: main
-      token: "{{ .Env.GITHUB_TOKEN }}"
-    directory: Casks
-    homepage: https://github.com/mohittk/nanogate
-    description: Local-first LLM proxy with budget, privacy, and loop protections
-    caveats: Run `nanogate setup`, then `nanogate start` to configure and launch NanoGate.

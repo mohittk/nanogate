@@ -23,27 +23,9 @@ jobs:
           cache: true
       - run: go test ./...
       - run: go vet ./...
-      - name: Require Apple signing and notarization secrets
-        env:
-          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
-          MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
-          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
-          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
-          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
-        run: |
-          test -n "$MACOS_SIGN_P12" || { echo "::error::Add the MACOS_SIGN_P12 repository secret"; exit 1; }
-          test -n "$MACOS_SIGN_PASSWORD" || { echo "::error::Add the MACOS_SIGN_PASSWORD repository secret"; exit 1; }
-          test -n "$MACOS_NOTARY_KEY" || { echo "::error::Add the MACOS_NOTARY_KEY repository secret"; exit 1; }
-          test -n "$MACOS_NOTARY_KEY_ID" || { echo "::error::Add the MACOS_NOTARY_KEY_ID repository secret"; exit 1; }
-          test -n "$MACOS_NOTARY_ISSUER_ID" || { echo "::error::Add the MACOS_NOTARY_ISSUER_ID repository secret"; exit 1; }
       - uses: goreleaser/goreleaser-action@v6
         with:
           version: v2.20.6
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
-          MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
-          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
-          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
-          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}

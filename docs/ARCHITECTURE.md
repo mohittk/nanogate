@@ -66,7 +66,7 @@ SQLite uses WAL mode, normal synchronization, and a busy timeout. The `data/` di
 - Exact and semantic local caching with request/provider/tenant/privacy scoping; tool-using requests bypass cache.
 - Embedded dashboard at `/ui`, request/statistics APIs, virtual-key management, and prompt replay.
 - Guided `nanogate setup` and `nanogate start` commands. Setup prompts for the upstream, default model, pricing currency, and key; the start command runs the service and opens the dashboard.
-- macOS Homebrew Cask packaging plus GitHub Actions testing and GoReleaser archives for macOS, Linux, and Windows.
+- macOS Homebrew Formula packaging from source plus GitHub Actions testing and GoReleaser archives for macOS, Linux, and Windows.
 
 ## MVP boundaries
 
@@ -81,4 +81,4 @@ Tokenization, exchange rates, and provider pricing are estimates. Update model r
 - The config file is written with owner-only permissions; upstream keys are stored in the system keychain.
 - PII values are restored in responses, so user-visible replies may contain the original value even though the upstream received a placeholder.
 - If upstream usage is unavailable after a reserved budget request, NanoGate conservatively counts the full reservation.
-- A private GitHub repository means Homebrew installation and release downloads require an authenticated user with repository access.
+- The public GitHub repository allows Homebrew installation and release downloads without repository credentials.
