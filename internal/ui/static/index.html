@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NanoGate Replay</title>
+  <style>
+    :root { color-scheme: dark; --bg:#090b10; --panel:#11151d; --line:#252c38; --text:#edf2ff; --muted:#98a3b7; --accent:#6ee7b7; --danger:#fb7185; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 ui-sans-serif,system-ui,sans-serif; }
+    header { display:flex; align-items:center; justify-content:space-between; padding:18px 24px; border-bottom:1px solid var(--line); }
+    h1,h2,h3 { margin:0; } h1 { font-size:18px; } h2 { font-size:15px; }
+    main { max-width:1400px; margin:auto; padding:24px; }
+    .cards { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:12px; margin-bottom:18px; }
+    .card,.panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+    .card { padding:14px; } .card strong { display:block; margin-top:5px; font-size:24px; }
+    .muted { color:var(--muted); } .grid { display:grid; grid-template-columns:minmax(0,1fr) 420px; gap:18px; }
+    .panel { overflow:hidden; } .panel h2 { padding:13px 16px; border-bottom:1px solid var(--line); }
+    table { width:100%; border-collapse:collapse; } th,td { text-align:left; padding:9px 12px; border-bottom:1px solid var(--line); }
+    th { color:var(--muted); font-size:12px; } td { font-size:12px; }
+    textarea,input { width:100%; border:1px solid var(--line); border-radius:7px; background:#0b0e14; color:var(--text); padding:10px; }
+    textarea { min-height:220px; resize:vertical; } input { margin:10px 0; }
+    .form { padding:16px; } button { width:100%; border:0; border-radius:7px; background:var(--accent); color:#07110c; font-weight:700; padding:10px; cursor:pointer; }
+    pre { white-space:pre-wrap; max-height:300px; overflow:auto; background:#0b0e14; border-radius:7px; padding:12px; }
+    .danger { color:var(--danger); } .pill { padding:2px 6px; border:1px solid var(--line); border-radius:999px; }
+    @media(max-width:900px){ .cards{grid-template-columns:repeat(2,1fr)} .grid{grid-template-columns:1fr} }
+  </style>
+</head>
+<body data-default-model="">
+  <header><h1>NanoGate</h1><span class="muted">Live replay debugger</span></header>
+  <main>
+    <section class="cards">
+      <div class="card"><span class="muted">Requests</span><strong id="requests">0</strong></div>
+      <div class="card"><span class="muted">Known provider spend estimate</span><strong id="spend">$0.000000</strong></div>
+      <div class="card"><span class="muted">Cache hits</span><strong id="hits">0</strong></div>
+      <div class="card"><span class="muted">Loop breakers</span><strong id="loops" class="danger">0</strong></div>
+      <div class="card"><span class="muted">Unpriced requests</span><strong id="unpriced">0</strong></div>
+    </section>
+    <section class="grid">
+      <div class="panel">
+        <h2>Recent requests</h2>
+        <table><thead><tr><th>Time</th><th>Model</th><th>Session</th><th>Status</th><th>Cache</th><th>Latency</th></tr></thead><tbody id="requestRows"></tbody></table>
+      </div>
+      <aside class="panel">
+        <h2>Prompt replay</h2>
+        <div class="form">
+          <label class="muted">Model</label><input id="model" value="gpt-4o-mini">
+          <label class="muted">Prompt</label><textarea id="prompt" placeholder="Enter a prompt..."></textarea>
+          <button id="replay">Replay prompt</button>
+          <pre id="response">Response will appear here.</pre>
+        </div>
+      </aside>
+    </section>
+  </main>
+  <script>
+    const configuredModel = document.body.dataset.defaultModel;
+    if (configuredModel) document.querySelector('#model').value = configuredModel;
+    async function apiFetch(url, options={}) {
+      const headers = new Headers(options.headers || {});
+      const key = sessionStorage.getItem('nanogate-api-key');
+      if (key) headers.set('Authorization', 'Bearer ' + key);
+      let response = await fetch(url, {...options, headers});
+      if (response.status === 401) {
+        const entered = prompt('Enter a NanoGate virtual API key:');
+        if (!entered) return response;
+        sessionStorage.setItem('nanogate-api-key', entered);
+        headers.set('Authorization', 'Bearer ' + entered);
+        response = await fetch(url, {...options, headers});
+      }
+      return response;
+    }
+    async function refresh() {
+      const [stats, requests] = await Promise.all([
+        apiFetch('/api/stats').then(r => r.json()),
+        apiFetch('/api/requests').then(r => r.json())
+      ]);
+      document.querySelector('#requests').textContent = stats.request_count;
+      document.querySelector('#spend').textContent = '$' + stats.estimated_spend_usd.toFixed(6);
+      document.querySelector('#hits').textContent = stats.cache_hits;
+      document.querySelector('#loops').textContent = stats.circuit_events;
+      document.querySelector('#unpriced').textContent = stats.unpriced_requests;
+      document.querySelector('#requestRows').innerHTML = requests.map(r =>
+        '<tr><td>'+new Date(r.created_at).toLocaleTimeString()+'</td><td>'+escapeHtml(r.model)+'</td><td>'+escapeHtml(r.session_id)+'</td><td>'+r.status_code+'</td><td><span class="pill">'+escapeHtml(r.cache_status)+'</span></td><td>'+r.latency_ms+' ms</td></tr>'
+      ).join('');
+    }
+    function escapeHtml(value) {
+      const div=document.createElement('div'); div.textContent=value||''; return div.innerHTML;
+    }
+    document.querySelector('#replay').addEventListener('click', async () => {
+      const model=document.querySelector('#model').value;
+      const prompt=document.querySelector('#prompt').value;
+      const response=document.querySelector('#response');
+      response.textContent='Replay in progress...';
+      const result=await apiFetch('/v1/chat/completions',{
+        method:'POST',headers:{'Content-Type':'application/json','X-Session-ID':'dashboard-replay','X-Cache-Control':'force-refresh'},
+        body:JSON.stringify({model,messages:[{role:'user',content:prompt}],stream:false})
+      });
+      response.textContent=JSON.stringify(await result.json(),null,2);
+      refresh();
+    });
+    refresh(); setInterval(refresh,3000);
+  </script>
+</body>
+</html>

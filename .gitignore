@@ -29,6 +29,21 @@ go.work.sum
 # env file
 .env
 
+# NanoGate runtime data and local credentials
+/data/
+*.db
+*.db-shm
+*.db-wal
+/config.yaml
+/config.yml
+/nanogate.yaml
+/nanogate.yml
+config.local.yaml
+
+# Build and release output
+/dist/
+/nanogate
+
 # Editor/IDE
 # .idea/
 # .vscode/
