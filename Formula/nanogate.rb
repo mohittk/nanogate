@@ -1,8 +1,8 @@
 class Nanogate < Formula
   desc "Local-first LLM proxy with budget, privacy, and loop protections"
   homepage "https://github.com/mohittk/nanogate"
-  url "https://github.com/mohittk/nanogate/archive/refs/tags/v0.1.0.tar.gz"
-  sha256 "132f638bae9ba61000d4019cd7003be2545417029af93307cd92b16233580440"
+  url "https://github.com/mohittk/nanogate/archive/refs/tags/v0.1.1.tar.gz"
+  sha256 "1c3612a7a29c1d01fdeda8e2791b9cc8afab464ef5402ce45e6aae015253ffd1"
   license "MIT"
 
   depends_on "go" => :build
