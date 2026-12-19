@@ -8,10 +8,11 @@ After a release is published, install the Homebrew Cask:
 
 ```bash
 brew tap mohittk/nanogate https://github.com/mohittk/nanogate.git
+brew trust mohittk/nanogate
 brew install --cask nanogate
 ```
 
-The tap is public, so no GitHub login or API token is needed. Tap once; future installs and upgrades can use `brew install --cask nanogate` and `brew upgrade --cask nanogate`.
+The tap and release assets are public, so no GitHub login or API token is needed. Homebrew 7 requires explicitly trusting third-party taps once; review the public tap before trusting it. Afterward, installs and upgrades use `brew install --cask nanogate` and `brew upgrade --cask nanogate`.
 
 The macOS binaries are not yet Developer ID signed or notarized. Gatekeeper may warn or block the first launch.
 
