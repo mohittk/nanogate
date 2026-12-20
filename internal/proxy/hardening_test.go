@@ -62,8 +62,8 @@ func TestBudgetedRequestLimitsOutputTokens(t *testing.T) {
 			t.Fatal(err)
 		}
 		maxTokens, ok := request["max_tokens"].(float64)
-		if !ok || maxTokens < 1 {
-			t.Fatalf("budget did not set a positive max_tokens: %#v", request["max_tokens"])
+		if !ok || maxTokens < 1 || maxTokens > 4096 {
+			t.Fatalf("budget set invalid max_tokens %#v; want a value between 1 and 4096", request["max_tokens"])
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":2}}`))
@@ -71,9 +71,9 @@ func TestBudgetedRequestLimitsOutputTokens(t *testing.T) {
 	defer upstream.Close()
 	h := NewHandler(upstream.URL, "", nil)
 	request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(
-		`{"model":"gpt-4o-mini","messages":[{"role":"user","content":"bounded request"}]}`))
+		`{"model":"gemma-4-E4B-it","messages":[{"role":"user","content":"bounded request"}]}`))
 	request.Header.Set("X-Session-ID", "output-clamp")
-	request.Header.Set("X-Max-Budget-USD", "0.0001")
+	request.Header.Set("X-Max-Budget-USD", "0.05")
 	response := httptest.NewRecorder()
 	h.Routes().ServeHTTP(response, request)
 	if response.Code != http.StatusOK {

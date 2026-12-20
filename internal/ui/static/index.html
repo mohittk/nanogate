@@ -18,6 +18,12 @@
     .card { padding:14px; } .card strong { display:block; margin-top:5px; font-size:24px; }
     .muted { color:var(--muted); } .grid { display:grid; grid-template-columns:minmax(0,1fr) 420px; gap:18px; }
     .panel { overflow:hidden; } .panel h2 { padding:13px 16px; border-bottom:1px solid var(--line); }
+    .session-panel { padding:14px 16px; margin-bottom:18px; }
+    .session-panel h2 { padding:0 0 8px; border:0; }
+    .session-meta { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+    progress { width:100%; height:10px; accent-color:var(--accent); }
+    .request-search { padding:10px 12px 0; }
+    .request-search input { margin:0; }
     table { width:100%; border-collapse:collapse; } th,td { text-align:left; padding:9px 12px; border-bottom:1px solid var(--line); }
     th { color:var(--muted); font-size:12px; } td { font-size:12px; }
     textarea,input { width:100%; border:1px solid var(--line); border-radius:7px; background:#0b0e14; color:var(--text); padding:10px; }
@@ -48,9 +54,20 @@
       <div class="card"><span class="muted">Loop breakers</span><strong id="loops" class="danger">0</strong></div>
       <div class="card"><span class="muted">Unpriced requests</span><strong id="unpriced">0</strong></div>
     </section>
+    <section id="sessionPanel" class="panel session-panel" hidden>
+      <h2>Task session meter</h2>
+      <div class="session-meta"><strong id="sessionName"></strong><span id="sessionStatus" class="pill"></span></div>
+      <p id="sessionBudget" class="muted"></p>
+      <progress id="sessionProgress" max="100" value="0"></progress>
+      <p id="sessionActivity" class="muted"></p>
+    </section>
     <section class="grid">
       <div class="panel">
         <h2>Recent requests</h2>
+        <div class="request-search">
+          <input id="requestSearch" type="search" aria-label="Search recent requests"
+            placeholder="Search task/session ID, model, status, or cache">
+        </div>
         <table><thead><tr><th>Time</th><th>Model</th><th>Session</th><th>Status</th><th>Cache</th><th>Latency</th></tr></thead><tbody id="requestRows"></tbody></table>
       </div>
       <aside class="panel">
@@ -66,6 +83,7 @@
   </main>
   <script>
     const configuredModel = document.body.dataset.defaultModel;
+    let recentRequests = [];
     if (configuredModel) document.querySelector('#model').value = configuredModel;
     async function apiFetch(url, options={}) {
       const headers = new Headers(options.headers || {});
@@ -82,16 +100,44 @@
       return response;
     }
     async function refresh() {
-      const [stats, requests] = await Promise.all([
-        apiFetch('/api/stats').then(r => r.json()),
-        apiFetch('/api/requests').then(r => r.json())
+      const statsResponse = await apiFetch('/api/stats');
+      if (!statsResponse.ok) return;
+      const [stats, requestsResponse, sessionResponse] = await Promise.all([
+        statsResponse.json(),
+        apiFetch('/api/requests'),
+        apiFetch('/api/session')
       ]);
+      if (!requestsResponse.ok) return;
+      recentRequests = await requestsResponse.json();
+      renderRequests();
+      const session = sessionResponse.ok ? await sessionResponse.json() : null;
       document.querySelector('#requests').textContent = stats.request_count;
       document.querySelector('#spend').textContent = '$' + stats.estimated_spend_usd.toFixed(6);
       document.querySelector('#hits').textContent = stats.cache_hits;
       document.querySelector('#loops').textContent = stats.circuit_events;
       document.querySelector('#unpriced').textContent = stats.unpriced_requests;
-      document.querySelector('#requestRows').innerHTML = requests.map(r =>
+      const sessionPanel = document.querySelector('#sessionPanel');
+      sessionPanel.hidden = !session;
+      if (session) {
+        document.querySelector('#sessionName').textContent = session.name;
+        document.querySelector('#sessionStatus').textContent = session.status;
+        document.querySelector('#sessionBudget').textContent =
+          '$' + session.estimated_spend_usd.toFixed(6) + ' estimated of $' +
+          session.budget_usd.toFixed(6) + ' USD; $' +
+          session.remaining_budget_usd.toFixed(6) + ' remaining';
+        document.querySelector('#sessionProgress').value = Math.min(100,
+          session.estimated_spend_usd / session.budget_usd * 100);
+        document.querySelector('#sessionActivity').textContent =
+          session.request_count + ' requests - ' + session.cache_hits + ' cache hits - ' +
+          session.loop_breaker_events + ' loop breaks - ' + session.blocked_requests + ' blocked';
+      }
+    }
+    function renderRequests() {
+      const query = document.querySelector('#requestSearch').value.trim().toLowerCase();
+      const filtered = recentRequests.filter(r => [
+        r.session_id, r.model, r.status_code, r.cache_status
+      ].some(value => String(value ?? '').toLowerCase().includes(query)));
+      document.querySelector('#requestRows').innerHTML = filtered.map(r =>
         '<tr><td>'+new Date(r.created_at).toLocaleTimeString()+'</td><td>'+escapeHtml(r.model)+'</td><td>'+escapeHtml(r.session_id)+'</td><td>'+r.status_code+'</td><td><span class="pill">'+escapeHtml(r.cache_status)+'</span></td><td>'+r.latency_ms+' ms</td></tr>'
       ).join('');
     }
@@ -110,6 +156,7 @@
       response.textContent=JSON.stringify(await result.json(),null,2);
       refresh();
     });
+    document.querySelector('#requestSearch').addEventListener('input', renderRequests);
     refresh(); setInterval(refresh,3000);
   </script>
 </body>

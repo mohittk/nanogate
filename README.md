@@ -94,6 +94,90 @@ Other protections include:
 
 Budget estimates use provider token usage when available, otherwise a conservative token estimate. They are estimates, not an exact billing guarantee. Unknown-priced models are rejected for capped requests rather than assigned an invented rate.
 
+### Task-scoped agent sessions
+
+Create a separate credential and spend cap for each coding task:
+
+```bash
+nanogate session start -name "Fix login flow" -budget-usd 0.50
+```
+
+The command prints the OpenAI-compatible base URL and a generated NanoGate API key. Configure your agent with those values using its normal API key and base-URL settings; it does not need NanoGate-specific session or budget headers. The key pins all of its requests to the named session, and requests cannot raise the saved budget cap.
+
+For a shell-based client that reads the standard OpenAI environment variables, use the printed values:
+
+```bash
+export OPENAI_BASE_URL="http://127.0.0.1:8080/v1"
+export OPENAI_API_KEY="<the generated key>"
+```
+
+After the task, view the metadata-only receipt and revoke the credential:
+
+```bash
+nanogate session report <session-id>
+nanogate session report -json <session-id>
+nanogate session end <session-id>
+```
+
+The receipt shows estimated spend, remaining budget, request and cache counts, loop-breaker and blocked-request counts, and provider-reported versus estimated token usage. Spend is an estimate, not a provider invoice. The receipt excludes prompt and response text; however, NanoGate's local response cache can store request and response data while enabled. Set `cache.enabled: false` in the configuration to disable that cache. The dashboard opened with a task-session key is limited to that session.
+
+### Try a task session locally
+
+If NanoGate is not configured yet, run `nanogate setup` once. Start the gateway in Terminal 1 and leave it running:
+
+```bash
+nanogate start
+```
+
+In Terminal 2, create a session and copy its printed API key and base URL:
+
+```bash
+nanogate session start -name "Manual smoke test" -budget-usd 0.05
+```
+
+For testing from a source checkout instead of an installed binary, replace each `nanogate` command in this section with `go run ./cmd/nanogate`.
+
+Set the printed values in your terminal, then list the configured model:
+
+```bash
+export NANOGATE_BASE_URL="http://127.0.0.1:8080/v1"
+export NANOGATE_API_KEY="<generated NanoGate key>"
+
+curl -H "Authorization: Bearer $NANOGATE_API_KEY" \
+  "$NANOGATE_BASE_URL/models"
+```
+
+Replace `YOUR_MODEL_ID` below with a model from that response. Use a model with configured pricing to test a capped request:
+
+```bash
+curl -i "$NANOGATE_BASE_URL/chat/completions" \
+  -H "Authorization: Bearer $NANOGATE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "X-Cache-Control: bypass" \
+  -d '{"model":"YOUR_MODEL_ID","messages":[{"role":"user","content":"Reply with OK"}]}'
+```
+
+The request should succeed without `X-Session-ID` or `X-Max-Budget-USD`. Check the receipt and open the dashboard at `http://127.0.0.1:8080/ui`; when prompted, enter the task key:
+
+```bash
+nanogate session report <session-id>
+```
+
+To check budget blocking, create another session with a very small cap and send it a request using a priced model. It should return `429 budget_exceeded`; an unpriced model is rejected with `422 pricing_unavailable` instead:
+
+```bash
+nanogate session start -name "Budget block test" -budget-usd 0.000000001
+```
+
+End the first session to revoke its key. A subsequent request to `/models` using that key should return `401`; its receipt remains available through the local CLI:
+
+```bash
+nanogate session end <session-id>
+nanogate session report <session-id>
+```
+
+If you started the gateway with a custom `-config` or `-data-dir`, pass the same option to the session commands so they use the same local database.
+
 ## Pricing and currency
 
 NanoGate accounts for spend internally in USD so session caps and dashboard totals use one currency. Model prices can be entered in either USD or INR; INR prices are converted using `exchange_rates.inr_per_usd`.
@@ -123,12 +207,14 @@ Legacy `input_per_million_usd` and `output_per_million_usd` entries remain suppo
 ## Dashboard and CLI
 
 Open `http://127.0.0.1:8080/ui` while NanoGate is running. The dashboard shows known provider spend estimates, cache activity, recent requests, unpriced requests, and loop events.
+The recent request list can be filtered by task/session ID, model, status, or cache result.
 
 ```bash
 nanogate version
 nanogate stats
 nanogate keygen -name local
 nanogate replay -prompt "Summarize this request"
+nanogate session start -name "Add tests" -budget-usd 0.25
 ```
 
 If NanoGate virtual keys are configured, protected `/v1/*` and `/api/*` endpoints require `Authorization: Bearer <key>`. Virtual keys are stored hashed. The service defaults to loopback; non-loopback listening requires a key.
