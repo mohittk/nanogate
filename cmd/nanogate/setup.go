@@ -120,7 +120,7 @@ func setup(args []string) {
 
 	fmt.Printf("Configuration saved to %s\n", path)
 	fmt.Println("The upstream API key is stored in your system keychain, not in the configuration file.")
-	fmt.Println("Run `nanogate start` to launch NanoGate and open the dashboard.")
+	fmt.Printf("Run `%s` to launch NanoGate and open the dashboard.\n", commandForBuild("start", version))
 }
 
 func configureModelPricing(reader *bufio.Reader, output io.Writer, cfg *config.Config, model string) error {

@@ -44,6 +44,7 @@ type Handler struct {
 }
 
 type taskSessionContextKey struct{}
+type socketPeerContextKey struct{}
 
 func NewHandler(upstreamBaseURL, upstreamAPIKey string, s *store.Store) *Handler {
 	return &Handler{
@@ -63,6 +64,7 @@ func NewHandler(upstreamBaseURL, upstreamAPIKey string, s *store.Store) *Handler
 
 func (h *Handler) Routes() http.Handler {
 	r := chi.NewRouter()
+	r.Use(captureSocketPeer)
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
@@ -75,13 +77,20 @@ func (h *Handler) Routes() http.Handler {
 		protected.Post("/v1/chat/completions", h.chatCompletions)
 	})
 	r.Group(func(dashboard chi.Router) {
-		dashboard.Use(h.authentication)
+		dashboard.Use(h.dashboardAuthentication)
 		dashboard.Get("/api/stats", h.stats)
 		dashboard.Get("/api/requests", h.requests)
 		dashboard.Get("/api/circuit-events", h.circuitEvents)
 		dashboard.Get("/api/session", h.sessionReport)
 	})
 	return r
+}
+
+func captureSocketPeer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), socketPeerContextKey{}, r.RemoteAddr)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
 func (h *Handler) authentication(next http.Handler) http.Handler {
@@ -101,6 +110,42 @@ func (h *Handler) authentication(next http.Handler) http.Handler {
 			return
 		}
 		token := bearerToken(r.Header.Get("Authorization"))
+		valid, err := h.validAPIKey(r, token)
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "server_error", "could not validate API key")
+			return
+		}
+		if token == "" || !valid {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			writeAPIError(w, http.StatusUnauthorized, "invalid_api_key", "NanoGate API key is missing or invalid")
+			return
+		}
+		if h.Store != nil {
+			tokenHash := sha256.Sum256([]byte(token))
+			session, found, err := h.Store.TaskSessionByKeyHash(r.Context(), fmt.Sprintf("%x", tokenHash))
+			if err != nil {
+				writeAPIError(w, http.StatusInternalServerError, "server_error", "could not load task session")
+				return
+			}
+			if found {
+				if session.EndedAt != nil {
+					writeAPIError(w, http.StatusUnauthorized, "invalid_api_key", "NanoGate task session has ended")
+					return
+				}
+				r = r.WithContext(context.WithValue(r.Context(), taskSessionContextKey{}, session))
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (h *Handler) dashboardAuthentication(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := bearerToken(r.Header.Get("Authorization"))
+		if token == "" && isLocalOwnerRequest(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		valid, err := h.validAPIKey(r, token)
 		if err != nil {
 			writeAPIError(w, http.StatusInternalServerError, "server_error", "could not validate API key")
@@ -174,6 +219,12 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	content = bytes.Replace(content, []byte(`data-default-model=""`),
 		[]byte(`data-default-model="`+html.EscapeString(h.DefaultModel)+`"`), 1)
+	localOwner := "false"
+	if isLocalOwnerRequest(r) {
+		localOwner = "true"
+	}
+	content = bytes.Replace(content, []byte(`data-local-owner=""`),
+		[]byte(`data-local-owner="`+localOwner+`"`), 1)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(content)
@@ -1086,6 +1137,22 @@ func setCostEstimateHeaders(header http.Header, costUSD float64, known bool) {
 func taskSessionFromRequest(r *http.Request) (store.TaskSession, bool) {
 	session, ok := r.Context().Value(taskSessionContextKey{}).(store.TaskSession)
 	return session, ok
+}
+
+func isLocalOwnerRequest(r *http.Request) bool {
+	if r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Real-IP") != "" {
+		return false
+	}
+	remoteAddr := r.RemoteAddr
+	if peer, ok := r.Context().Value(socketPeerContextKey{}).(string); ok {
+		remoteAddr = peer
+	}
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		host = remoteAddr
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func sessionIDForRequest(r *http.Request) string {

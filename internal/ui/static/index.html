@@ -24,6 +24,15 @@
     progress { width:100%; height:10px; accent-color:var(--accent); }
     .request-search { padding:10px 12px 0; }
     .request-search input { margin:0; }
+    .table-scroll { max-width:100%; overflow-x:auto; }
+    .request-table { min-width:920px; table-layout:fixed; }
+    .request-table col:nth-child(1) { width:100px; }
+    .request-table col:nth-child(2) { width:150px; }
+    .request-table col:nth-child(3) { width:290px; }
+    .request-table col:nth-child(4) { width:90px; }
+    .request-table col:nth-child(5) { width:190px; }
+    .request-table col:nth-child(6) { width:100px; }
+    .request-table th,.request-table td { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     table { width:100%; border-collapse:collapse; } th,td { text-align:left; padding:9px 12px; border-bottom:1px solid var(--line); }
     th { color:var(--muted); font-size:12px; } td { font-size:12px; }
     textarea,input { width:100%; border:1px solid var(--line); border-radius:7px; background:#0b0e14; color:var(--text); padding:10px; }
@@ -34,7 +43,7 @@
     @media(max-width:900px){ .cards{grid-template-columns:repeat(2,1fr)} .grid{grid-template-columns:1fr} }
   </style>
 </head>
-<body data-default-model="">
+<body data-default-model="" data-local-owner="">
   <header>
     <div class="brand">
       <svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true">
@@ -68,7 +77,9 @@
           <input id="requestSearch" type="search" aria-label="Search recent requests"
             placeholder="Search task/session ID, model, status, or cache">
         </div>
-        <table><thead><tr><th>Time</th><th>Model</th><th>Session</th><th>Status</th><th>Cache</th><th>Latency</th></tr></thead><tbody id="requestRows"></tbody></table>
+        <div class="table-scroll">
+          <table class="request-table"><colgroup><col><col><col><col><col><col></colgroup><thead><tr><th>Time</th><th>Model</th><th>Session</th><th>Status</th><th>Cache / result</th><th>Latency</th></tr></thead><tbody id="requestRows"></tbody></table>
+        </div>
       </div>
       <aside class="panel">
         <h2>Prompt replay</h2>
@@ -83,14 +94,18 @@
   </main>
   <script>
     const configuredModel = document.body.dataset.defaultModel;
+    const localOwnerDashboard = document.body.dataset.localOwner === 'true';
     let recentRequests = [];
     if (configuredModel) document.querySelector('#model').value = configuredModel;
     async function apiFetch(url, options={}) {
       const headers = new Headers(options.headers || {});
-      const key = sessionStorage.getItem('nanogate-api-key');
+      const localDashboardAPI = localOwnerDashboard && url.startsWith('/api/');
+      if (localDashboardAPI) headers.delete('Authorization');
+      const key = localDashboardAPI ? null : sessionStorage.getItem('nanogate-api-key');
       if (key) headers.set('Authorization', 'Bearer ' + key);
       let response = await fetch(url, {...options, headers});
       if (response.status === 401) {
+        if (localDashboardAPI) return response;
         const entered = prompt('Enter a NanoGate virtual API key:');
         if (!entered) return response;
         sessionStorage.setItem('nanogate-api-key', entered);
@@ -138,11 +153,14 @@
         r.session_id, r.model, r.status_code, r.cache_status
       ].some(value => String(value ?? '').toLowerCase().includes(query)));
       document.querySelector('#requestRows').innerHTML = filtered.map(r =>
-        '<tr><td>'+new Date(r.created_at).toLocaleTimeString()+'</td><td>'+escapeHtml(r.model)+'</td><td>'+escapeHtml(r.session_id)+'</td><td>'+r.status_code+'</td><td><span class="pill">'+escapeHtml(r.cache_status)+'</span></td><td>'+r.latency_ms+' ms</td></tr>'
+        '<tr><td>'+new Date(r.created_at).toLocaleTimeString()+'</td><td title="'+escapeAttribute(r.model)+'">'+escapeHtml(r.model)+'</td><td title="'+escapeAttribute(r.session_id)+'">'+escapeHtml(r.session_id)+'</td><td>'+r.status_code+'</td><td title="'+escapeAttribute(r.cache_status)+'"><span class="pill">'+escapeHtml(r.cache_status)+'</span></td><td>'+r.latency_ms+' ms</td></tr>'
       ).join('');
     }
     function escapeHtml(value) {
       const div=document.createElement('div'); div.textContent=value||''; return div.innerHTML;
+    }
+    function escapeAttribute(value) {
+      return escapeHtml(value).replace(/"/g,'&quot;');
     }
     document.querySelector('#replay').addEventListener('click', async () => {
       const model=document.querySelector('#model').value;

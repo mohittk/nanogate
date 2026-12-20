@@ -31,6 +31,7 @@ go.work.sum
 
 # NanoGate runtime data and local credentials
 /data/
+/.nanogate-dev/
 *.db
 *.db-shm
 *.db-wal
