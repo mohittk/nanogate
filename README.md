@@ -241,4 +241,4 @@ go vet ./...
 go build ./cmd/nanogate
 ```
 
-GitHub Actions runs tests and cross-builds macOS, Linux, and Windows binaries. Version tags produce release archives and checksums. The Homebrew Formula pins the release source archive, so its version and SHA-256 must be updated when publishing a newer release.
+GitHub Actions runs tests and cross-builds macOS, Linux, and Windows binaries. Pushing a version tag produces release archives and checksums, then opens a pull request to update the Homebrew Formula's source URL and SHA-256. Review and merge that pull request to publish the release through Homebrew.
