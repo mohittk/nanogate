@@ -30,3 +30,22 @@ func TestHasFlagSupportsEqualsSyntax(t *testing.T) {
 		t.Fatal("unexpected config flag")
 	}
 }
+
+func TestCommandForBuild(t *testing.T) {
+	tests := []struct {
+		command string
+		version string
+		want    string
+	}{
+		{command: "setup", version: "dev", want: "go run ./cmd/nanogate setup"},
+		{command: "start", version: "dev", want: "make dev"},
+		{command: "setup", version: "v0.1.3", want: "nanogate setup"},
+		{command: "start", version: "v0.1.3", want: "nanogate start"},
+	}
+	for _, test := range tests {
+		if got := commandForBuild(test.command, test.version); got != test.want {
+			t.Errorf("commandForBuild(%q, %q) = %q, want %q",
+				test.command, test.version, got, test.want)
+		}
+	}
+}

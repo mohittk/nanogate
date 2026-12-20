@@ -80,6 +80,7 @@ func TestDashboardAndStats(t *testing.T) {
 	h := NewHandler("http://127.0.0.1:1", "", nil)
 
 	dashboardRequest := httptest.NewRequest(http.MethodGet, "/ui", nil)
+	dashboardRequest.RemoteAddr = "127.0.0.1:49100"
 	dashboardResponse := httptest.NewRecorder()
 	h.Routes().ServeHTTP(dashboardResponse, dashboardRequest)
 	if dashboardResponse.Code != http.StatusOK {
@@ -90,6 +91,7 @@ func TestDashboardAndStats(t *testing.T) {
 	}
 
 	statsRequest := httptest.NewRequest(http.MethodGet, "/api/stats", nil)
+	statsRequest.RemoteAddr = "127.0.0.1:49100"
 	statsResponse := httptest.NewRecorder()
 	h.Routes().ServeHTTP(statsResponse, statsRequest)
 	if statsResponse.Code != http.StatusOK {

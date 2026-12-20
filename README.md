@@ -217,7 +217,7 @@ nanogate replay -prompt "Summarize this request"
 nanogate session start -name "Add tests" -budget-usd 0.25
 ```
 
-If NanoGate virtual keys are configured, protected `/v1/*` and `/api/*` endpoints require `Authorization: Bearer <key>`. Virtual keys are stored hashed. The service defaults to loopback; non-loopback listening requires a key.
+If NanoGate virtual keys are configured, `/v1/*` and remote dashboard API requests require `Authorization: Bearer <key>`. The loopback dashboard provides the local owner view without a key; task keys still see only their own session. Virtual keys are stored hashed. The service defaults to loopback; non-loopback listening requires a key.
 
 ## Configuration and data
 
@@ -233,6 +233,20 @@ nanogate serve \
 ```
 
 ## Development and releases
+
+If NanoGate has not been configured on this machine, run `go run ./cmd/nanogate setup` once before starting the development server.
+
+Run the Homebrew installation and the source checkout side by side without sharing a port or request database:
+
+```bash
+# Terminal 1: Homebrew installation
+nanogate start
+
+# Terminal 2, from the repository: source checkout
+make dev
+```
+
+The Homebrew dashboard opens at `http://127.0.0.1:8080/ui`; the development dashboard opens at `http://127.0.0.1:8082/ui`. Development data is stored in the gitignored `.nanogate-dev/` directory. Use the same `-data-dir ./.nanogate-dev` option for development task-session commands.
 
 ```bash
 go test ./...

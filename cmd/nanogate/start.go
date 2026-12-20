@@ -20,13 +20,23 @@ func start(args []string) {
 		}
 		if _, err := os.Stat(path); err != nil {
 			if os.IsNotExist(err) {
-				log.Fatal("NanoGate is not configured; run `nanogate setup` first")
+				log.Fatalf("NanoGate is not configured; run `%s` first", commandForBuild("setup", version))
 			}
 			log.Fatalf("inspect NanoGate configuration: %v", err)
 		}
 		args = append([]string{"-config", path}, args...)
 	}
 	serve(args, true)
+}
+
+func commandForBuild(command, buildVersion string) string {
+	if buildVersion == "dev" {
+		if command == "start" {
+			return "make dev"
+		}
+		return "go run ./cmd/nanogate " + command
+	}
+	return "nanogate " + command
 }
 
 func hasFlag(args []string, name string) bool {
