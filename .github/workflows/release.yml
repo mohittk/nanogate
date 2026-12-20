@@ -37,6 +37,8 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      - name: Configure Git for SHA-256 object IDs
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v4
         with:
           ref: main
