@@ -1,4 +1,4 @@
-package proxy
+package proxy_test
 
 import (
 	"context"
@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	proxy "nanogate/internal/proxy"
 	"nanogate/internal/store"
 )
 
@@ -47,7 +48,7 @@ func TestRequestHistoryPaginationCombinedFiltersAndTaskKeyIsolation(t *testing.T
 		start.Add(13*time.Hour))
 	recordHistoryRequest(t, s, "other-task", "other-model", http.StatusOK, "MISS", start.Add(13*time.Hour))
 
-	routes := NewHandler("", "", s).Routes()
+	routes := proxy.NewHandler("", "", s).Routes()
 	defaultPage := getRequestHistoryPage(t, routes, globalKey, url.Values{})
 	if len(defaultPage.Requests) != 25 || !defaultPage.HasMore {
 		t.Fatalf("unexpected default page size: %+v", defaultPage)
@@ -111,7 +112,7 @@ func TestRequestHistoryPaginationCombinedFiltersAndTaskKeyIsolation(t *testing.T
 }
 
 func TestRequestHistoryRejectsInvalidFilters(t *testing.T) {
-	routes := NewHandler("", "", nil).Routes()
+	routes := newTestHandler("", "", nil).Routes()
 	for _, query := range []string{
 		"?limit=101",
 		"?status=99",

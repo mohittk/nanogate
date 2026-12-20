@@ -44,7 +44,7 @@ Run the guided setup:
 nanogate setup
 ```
 
-Setup asks you to enter your OpenAI-compatible upstream URL and model ID, then your pricing currency and API key. No provider is preselected. API-key input is hidden and the key is stored in the macOS Keychain; the generated configuration contains only a Keychain reference. The wizard offers known model prices and supports entering prices in USD or INR.
+Setup asks for your OpenAI-compatible upstream URL and model ID, pricing currency, and provider API key. No provider is preselected. The provider key is entered invisibly and stored in the macOS Keychain; the generated configuration contains only a Keychain reference. Setup also creates a NanoGate client key and prints it once. Save that key; clients use it to authenticate to NanoGate. The wizard offers known model prices and supports entering prices in USD or INR.
 
 Start NanoGate:
 
@@ -58,10 +58,19 @@ This starts the proxy in the foreground and opens `http://127.0.0.1:8080/ui` in 
 
 Point an OpenAI-compatible client at `http://127.0.0.1:8080/v1`, or test directly:
 
+The key entered during setup is your **provider key**. NanoGate uses it when sending requests to your provider; do not send it from your client. Use the **NanoGate client key** printed by setup in your client’s API-key setting.
+
+Every `/v1/*` request must include `Authorization: Bearer <NanoGate key>`. A missing or invalid key returns `401 Unauthorized`. The setup key works for general requests. A task session creates a separate key limited to that task.
+
+`X-Session-ID` is an optional label for grouping general requests; it does not authenticate a request. To create another general client key, run `nanogate keygen -name curl-test` and save the printed key. Existing installations without a setup key can use this command to create one.
+
 ```bash
+export NANOGATE_API_KEY="<NanoGate client key printed by setup>"
+
 curl -i http://127.0.0.1:8080/v1/chat/completions \
+  -H "Authorization: Bearer $NANOGATE_API_KEY" \
   -H 'Content-Type: application/json' \
-  -H 'X-Session-ID: my-task-1' \
+  -H 'X-Session-ID: curl-demo' \
   -d '{"model":"gemma-4-E4B-it","messages":[{"role":"user","content":"Say hello"}]}'
 ```
 
@@ -69,8 +78,9 @@ NanoGate also supports streaming:
 
 ```bash
 curl -N http://127.0.0.1:8080/v1/chat/completions \
+  -H "Authorization: Bearer $NANOGATE_API_KEY" \
   -H 'Content-Type: application/json' \
-  -H 'X-Session-ID: my-stream-test' \
+  -H 'X-Session-ID: stream-demo' \
   -d '{"model":"gemma-4-E4B-it","stream":true,"messages":[{"role":"user","content":"Say hello"}]}'
 ```
 
@@ -80,7 +90,7 @@ Use `X-Cache-Control: bypass` when you want to test a live upstream response ins
 
 | Header | Purpose |
 | --- | --- |
-| `X-Session-ID` | Groups requests for budget and loop tracking. Use a distinct ID for each task. |
+| `X-Session-ID` | Groups general requests for budget and loop tracking. Reuse an ID for requests in the same group. Task-session keys identify their task automatically. |
 | `X-Max-Budget-USD` | Sets or lowers a persistent session spend cap. The cap applies to later requests in that session, even if they omit this header. |
 | `X-Cache-Control` | `bypass` skips cache lookup; `force-refresh` skips lookup and refreshes the cache. |
 | `X-PII-Redact` | Overrides configured PII redaction for a request (`true` or `false`). |
@@ -102,7 +112,7 @@ Create a separate credential and spend cap for each coding task:
 nanogate session start -name "Fix login flow" -budget-usd 0.50
 ```
 
-The command prints the OpenAI-compatible base URL and a generated NanoGate API key. Configure your agent with those values using its normal API key and base-URL settings; it does not need NanoGate-specific session or budget headers. The key pins all of its requests to the named session, and requests cannot raise the saved budget cap.
+The command prints the OpenAI-compatible base URL and a task-specific NanoGate API key. Configure your agent with those values using its normal API-key and base-URL settings. The agent sends the key as a Bearer token; it pins requests to the named task, applies its saved budget cap, and does not require `X-Session-ID` or budget headers.
 
 For a shell-based client that reads the standard OpenAI environment variables, use the printed values:
 
@@ -111,7 +121,7 @@ export OPENAI_BASE_URL="http://127.0.0.1:8080/v1"
 export OPENAI_API_KEY="<the generated key>"
 ```
 
-After the task, view the metadata-only receipt and revoke the credential:
+After the task, view the metadata-only receipt and end the session. This invalidates only the task key; your setup key remains valid for general requests:
 
 ```bash
 nanogate session report <session-id>
@@ -135,7 +145,7 @@ If NanoGate is not configured yet, run `nanogate setup` once. Start the gateway 
 nanogate start
 ```
 
-In Terminal 2, create a session and copy its printed API key and base URL:
+In Terminal 2, create a session and copy its printed NanoGate API key and base URL. The printed key is the Bearer token your client must send with every request for this session; it is not the provider key entered during setup. You do not need `X-Session-ID` to identify a task session because the key already pins requests to it.
 
 ```bash
 nanogate session start -name "Manual smoke test" -budget-usd 0.05
@@ -219,28 +229,39 @@ The recent request list can be filtered by task/session ID, model, status, or ca
 nanogate version
 nanogate stats
 nanogate keygen -name local
+export NANOGATE_API_KEY="<NanoGate client key>"
 nanogate replay -prompt "Summarize this request"
 nanogate session start -name "Add tests" -budget-usd 0.25
 ```
 
-If NanoGate virtual keys are configured, `/v1/*` and remote dashboard API requests require `Authorization: Bearer <key>`. The loopback dashboard provides the local owner view without a key; task keys still see only their own session. Virtual keys are stored hashed. The service defaults to loopback; non-loopback listening requires a key.
+Every `/v1/*` request and remote dashboard API request requires a valid NanoGate key. The loopback dashboard remains available to the local owner without a key; task keys see only their own session. NanoGate stores client-key hashes, not the keys themselves. The service defaults to loopback.
 
 ## Configuration and data
 
-The default user configuration and SQLite data live under the operating system's user configuration directory in `nanogate/`. Provider secrets are kept in the system keychain. Setup accepts `-config path` to use another config location; `nanogate start -config path` starts from that file.
+The default user configuration and SQLite data live under the operating system's user configuration directory in `nanogate/`. Provider secrets are kept in the system keychain; NanoGate client-key hashes are stored in SQLite. Setup accepts `-config path` to use another config location; `nanogate start -config path` starts from that file.
 
 The `serve` command remains available for development and manual configuration:
 
 ```bash
+nanogate keygen -name local -data-dir ./data
+
 nanogate serve \
   -address 127.0.0.1:8080 \
   -upstream https://api.openai.com \
   -upstream-api-key "$OPENAI_API_KEY"
 ```
 
+Use the printed NanoGate key in client requests as `Authorization: Bearer <key>`. The `-upstream-api-key` value is only for NanoGate to authenticate to the provider.
+
 ## Development and releases
 
-If NanoGate has not been configured on this machine, run `go run ./cmd/nanogate setup` once before starting the development server.
+If NanoGate has not been configured on this machine, run `go run ./cmd/nanogate setup` once before starting the development server. The development server uses its own database, so create its client key once as well:
+
+```bash
+go run ./cmd/nanogate keygen -name dev -data-dir ./.nanogate-dev
+```
+
+Save the printed key and use it in the client configured to use the development server.
 
 Run the Homebrew installation and the source checkout side by side without sharing a port or request database:
 

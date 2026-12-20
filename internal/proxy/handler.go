@@ -36,6 +36,7 @@ type Handler struct {
 	CacheEnabled    bool
 	CacheSimilarity float64
 	APIKeys         []string
+	RequireAPIKey   bool
 	Pricing         map[string]firewall.ModelPricing
 	INRPerUSD       float64
 	DefaultModel    string
@@ -56,6 +57,7 @@ func NewHandler(upstreamBaseURL, upstreamAPIKey string, s *store.Store) *Handler
 		Embedder:        cache.LocalHashingEmbedder{},
 		CacheEnabled:    true,
 		CacheSimilarity: 0.94,
+		RequireAPIKey:   true,
 		INRPerUSD:       firewall.DefaultINRPerUSD,
 		PIIEnabled:      true,
 	}
@@ -94,21 +96,11 @@ func captureSocketPeer(next http.Handler) http.Handler {
 
 func (h *Handler) authentication(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hasVirtualKeys := false
-		if h.Store != nil {
-			var err error
-			hasVirtualKeys, err = h.Store.HasVirtualKeys(r.Context())
-			if err != nil {
-				writeAPIError(w, http.StatusInternalServerError, "server_error", "could not validate API key configuration")
-				return
-			}
-		}
-		required := len(h.APIKeys) > 0 || hasVirtualKeys
-		if !required {
+		token := bearerToken(r.Header.Get("Authorization"))
+		if token == "" && !h.RequireAPIKey {
 			next.ServeHTTP(w, r)
 			return
 		}
-		token := bearerToken(r.Header.Get("Authorization"))
 		valid, err := h.validAPIKey(r, token)
 		if err != nil {
 			writeAPIError(w, http.StatusInternalServerError, "server_error", "could not validate API key")
@@ -116,7 +108,7 @@ func (h *Handler) authentication(next http.Handler) http.Handler {
 		}
 		if token == "" || !valid {
 			w.Header().Set("WWW-Authenticate", "Bearer")
-			writeAPIError(w, http.StatusUnauthorized, "invalid_api_key", "NanoGate API key is missing or invalid")
+			writeAPIError(w, http.StatusUnauthorized, "invalid_api_key", "NanoGate client API key is missing or invalid")
 			return
 		}
 		if h.Store != nil {
@@ -152,7 +144,7 @@ func (h *Handler) dashboardAuthentication(next http.Handler) http.Handler {
 		}
 		if token == "" || !valid {
 			w.Header().Set("WWW-Authenticate", "Bearer")
-			writeAPIError(w, http.StatusUnauthorized, "invalid_api_key", "NanoGate API key is missing or invalid")
+			writeAPIError(w, http.StatusUnauthorized, "invalid_api_key", "NanoGate client API key is missing or invalid")
 			return
 		}
 		if h.Store != nil {
