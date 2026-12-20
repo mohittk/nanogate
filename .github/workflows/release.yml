@@ -29,3 +29,54 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  update-homebrew-formula:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Update formula version and checksum
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Unexpected release tag: $RELEASE_TAG" >&2
+            exit 1
+          fi
+
+          url="https://github.com/${REPOSITORY}/archive/refs/tags/${RELEASE_TAG}.tar.gz"
+          sha256="$(curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "$url" | sha256sum | cut -d' ' -f1)"
+
+          python3 - "$RELEASE_TAG" "$url" "$sha256" <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          tag, url, sha256 = sys.argv[1:]
+          formula = pathlib.Path("Formula/nanogate.rb")
+          text = formula.read_text()
+          text, url_count = re.subn(r'^  url ".*"$', f'  url "{url}"', text, count=1, flags=re.MULTILINE)
+          text, sha_count = re.subn(r'^  sha256 ".*"$', f'  sha256 "{sha256}"', text, count=1, flags=re.MULTILINE)
+          if url_count != 1 or sha_count != 1:
+              raise SystemExit("Could not update the Homebrew formula URL and checksum")
+          formula.write_text(text)
+          PY
+      - name: Validate formula syntax
+        run: ruby -c Formula/nanogate.rb
+      - name: Create formula update pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: automation/homebrew-formula-${{ github.ref_name }}
+          delete-branch: true
+          commit-message: "chore: update Homebrew formula for ${{ github.ref_name }}"
+          title: "chore: update Homebrew formula for ${{ github.ref_name }}"
+          body: |
+            Updates the Homebrew formula to the source archive for ${{ github.ref_name }}
+            and refreshes its SHA-256 checksum.
