@@ -21,6 +21,7 @@ import (
 	"nanogate/internal/config"
 	"nanogate/internal/firewall"
 	"nanogate/internal/securestore"
+	"nanogate/internal/store"
 )
 
 func setup(args []string) {
@@ -112,6 +113,21 @@ func setup(args []string) {
 		}
 		log.Fatal(err)
 	}
+	keyName := "setup-client-" + strings.TrimPrefix(account, "upstream-")
+	s, err := store.Open(filepath.Join(cfg.DataDir, "nanogate.db"))
+	if err != nil {
+		log.Fatalf("configuration saved, but could not store the NanoGate client key: %v; after fixing the data directory, run `%s -name local -data-dir %q`",
+			err, commandForBuild("keygen", version), cfg.DataDir)
+	}
+	clientKey, err := storeNanoGateAPIKey(s, keyName)
+	if err != nil {
+		_ = s.Close()
+		log.Fatalf("configuration saved, but could not store the NanoGate client key: %v; run `%s -name local -data-dir %q`",
+			err, commandForBuild("keygen", version), cfg.DataDir)
+	}
+	if err := s.Close(); err != nil {
+		log.Fatalf("configuration and NanoGate client key were saved, but could not close the data store: %v", err)
+	}
 	if previousAccount != "" && previousAccount != account {
 		if err := securestore.Delete(previousAccount); err != nil {
 			log.Printf("could not remove replaced keychain credential: %v", err)
@@ -119,7 +135,9 @@ func setup(args []string) {
 	}
 
 	fmt.Printf("Configuration saved to %s\n", path)
-	fmt.Println("The upstream API key is stored in your system keychain, not in the configuration file.")
+	fmt.Println("The provider API key is stored in your system keychain, not in the configuration file.")
+	fmt.Printf("NanoGate client API key (copy now; only its hash is stored): %s\n", clientKey)
+	fmt.Println("Use this key in your client as its API key; NanoGate receives it as a Bearer token.")
 	fmt.Printf("Run `%s` to launch NanoGate and open the dashboard.\n", commandForBuild("start", version))
 }
 

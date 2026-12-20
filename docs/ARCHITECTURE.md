@@ -76,8 +76,9 @@ Tokenization, exchange rates, and provider pricing are estimates. Update model r
 
 ## Security and operations notes
 
-- Configured/generated NanoGate virtual keys protect `/v1/*` and `/api/*`; stored keys are SHA-256 hashes.
-- The service defaults to loopback and refuses non-loopback binding without a key.
+- `/v1/*` always requires a valid NanoGate Bearer key. Remote dashboard APIs also require a key; loopback dashboard access uses the local-owner view.
+- Setup creates a general client key, and task-session keys scope requests to a task. Client-key hashes are stored in SQLite.
+- The service defaults to loopback and refuses to start without an active client key.
 - The config file is written with owner-only permissions; upstream keys are stored in the system keychain.
 - PII values are restored in responses, so user-visible replies may contain the original value even though the upstream received a placeholder.
 - If upstream usage is unavailable after a reserved budget request, NanoGate conservatively counts the full reservation.

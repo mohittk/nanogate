@@ -50,6 +50,41 @@ func TestStatsAndKeyGenerationRecord(t *testing.T) {
 	}
 }
 
+func TestHasActiveVirtualKeysIgnoresEndedTaskKeys(t *testing.T) {
+	s, err := Open(t.TempDir() + "/active-keys.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+
+	hasKeys, err := s.HasActiveVirtualKeys(ctx)
+	if err != nil || hasKeys {
+		t.Fatalf("empty store has active keys=%v err=%v", hasKeys, err)
+	}
+	if err := s.CreateTaskSession(ctx, "task-one", "Task one", "task-hash", 0.1); err != nil {
+		t.Fatal(err)
+	}
+	hasKeys, err = s.HasActiveVirtualKeys(ctx)
+	if err != nil || !hasKeys {
+		t.Fatalf("active task has keys=%v err=%v", hasKeys, err)
+	}
+	if _, err := s.EndTaskSession(ctx, "task-one"); err != nil {
+		t.Fatal(err)
+	}
+	hasKeys, err = s.HasActiveVirtualKeys(ctx)
+	if err != nil || hasKeys {
+		t.Fatalf("ended task has active keys=%v err=%v", hasKeys, err)
+	}
+	if err := s.AddVirtualKey(ctx, "general", "general-hash"); err != nil {
+		t.Fatal(err)
+	}
+	hasKeys, err = s.HasActiveVirtualKeys(ctx)
+	if err != nil || !hasKeys {
+		t.Fatalf("general key active=%v err=%v", hasKeys, err)
+	}
+}
+
 func TestSessionSpendOnlyCountsKnownPricedUpstreamRequests(t *testing.T) {
 	s, err := Open(t.TempDir() + "/spend.db")
 	if err != nil {

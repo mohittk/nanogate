@@ -114,6 +114,7 @@ func startSession(args []string) {
 	fmt.Printf("Data directory: %s\n", resolvedDataDir)
 	fmt.Printf("API base URL: %s\n", endpoint)
 	fmt.Printf("NanoGate API key (copy now; it is not stored in plain text): %s\n", apiKey)
+	fmt.Println("Use this key as your client's API key; it is sent as a Bearer token and is scoped to this task.")
 	fmt.Println("Configure your OpenAI-compatible agent to use this URL and key.")
 	fmt.Printf("Receipt: nanogate session report %s (use the same -data-dir or -config if customized)\n", sessionID)
 	fmt.Printf("Revoke key: nanogate session end %s (use the same -data-dir or -config if customized)\n", sessionID)

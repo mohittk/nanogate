@@ -649,10 +649,17 @@ func (s *Store) EndTaskSession(ctx context.Context, sessionID string) (bool, err
 	return err == nil, err
 }
 
-func (s *Store) HasVirtualKeys(ctx context.Context) (bool, error) {
-	var count int
-	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM virtual_keys`).Scan(&count)
-	return count > 0, err
+func (s *Store) HasActiveVirtualKeys(ctx context.Context) (bool, error) {
+	var exists int
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM virtual_keys vk
+			WHERE NOT EXISTS (
+				SELECT 1 FROM task_sessions ts
+				WHERE ts.virtual_key_id = vk.id AND ts.ended_at IS NOT NULL
+			)
+		)`).Scan(&exists)
+	return exists == 1, err
 }
 
 func (s *Store) ValidateVirtualKey(ctx context.Context, keyHash string) (bool, error) {

@@ -103,15 +103,34 @@ func serve(args []string, openUI bool) {
 		log.Fatal(err)
 	}
 	defer s.Close()
-	hasVirtualKeys, err := s.HasVirtualKeys(context.Background())
+	hasVirtualKeys, err := s.HasActiveVirtualKeys(context.Background())
 	if err != nil {
 		log.Fatal(err)
 	}
-	if !isLoopbackAddress(cfg.Address) && len(cfg.APIKeys) == 0 && !hasVirtualKeys {
-		log.Fatal("refusing non-loopback listen address without configured or generated NanoGate API keys")
+	hasConfiguredKey := false
+	for _, configuredKey := range cfg.APIKeys {
+		if strings.TrimSpace(configuredKey) != "" {
+			hasConfiguredKey = true
+			break
+		}
+	}
+	if !hasConfiguredKey && !hasVirtualKeys {
+		keygenCommand := commandForBuild("keygen", version) + " -name local"
+		if *dataDir != "" {
+			keygenCommand += fmt.Sprintf(" -data-dir %q", *dataDir)
+		} else if *configPath != "" {
+			keygenCommand += fmt.Sprintf(" -config %q", *configPath)
+		} else {
+			keygenCommand += fmt.Sprintf(" -data-dir %q", cfg.DataDir)
+		}
+		if !isLoopbackAddress(cfg.Address) {
+			log.Fatalf("refusing non-loopback listen address without a NanoGate API key; run `%s`", keygenCommand)
+		}
+		log.Fatalf("no active NanoGate API key found; run `%s`", keygenCommand)
 	}
 
 	h := proxy.NewHandler(baseURL, key, s)
+	h.RequireAPIKey = true
 	h.APIKeys = cfg.APIKeys
 	h.Pricing = cfg.Pricing
 	h.INRPerUSD = cfg.ExchangeRates.INRPerUSD
@@ -143,23 +162,24 @@ func isLoopbackAddress(address string) bool {
 func keygen(args []string) {
 	fs := flag.NewFlagSet("keygen", flag.ExitOnError)
 	name := fs.String("name", "default", "virtual key name")
+	configPath := fs.String("config", "", "YAML configuration path")
 	dataDir := fs.String("data-dir", "", "SQLite data directory")
 	_ = fs.Parse(args)
-
-	randomBytes := make([]byte, 32)
-	if _, err := rand.Read(randomBytes); err != nil {
-		log.Fatal(err)
-	}
-	rawKey := "ng-" + hex.EncodeToString(randomBytes)
-	hash := sha256.Sum256([]byte(rawKey))
-	keyHash := hex.EncodeToString(hash[:])
 
 	resolvedDataDir := *dataDir
 	var err error
 	if resolvedDataDir == "" {
-		resolvedDataDir, err = configuredDataDir()
-		if err != nil {
-			log.Fatal(err)
+		if *configPath != "" {
+			cfg, loadErr := config.Load(*configPath)
+			if loadErr != nil {
+				log.Fatal(loadErr)
+			}
+			resolvedDataDir = cfg.DataDir
+		} else {
+			resolvedDataDir, err = configuredDataDir()
+			if err != nil {
+				log.Fatal(err)
+			}
 		}
 	}
 	s, err := store.Open(filepath.Join(resolvedDataDir, "nanogate.db"))
@@ -167,10 +187,32 @@ func keygen(args []string) {
 		log.Fatal(err)
 	}
 	defer s.Close()
-	if err := s.AddVirtualKey(context.Background(), *name, keyHash); err != nil {
+	rawKey, err := storeNanoGateAPIKey(s, *name)
+	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println(rawKey)
+}
+
+func storeNanoGateAPIKey(s *store.Store, name string) (string, error) {
+	rawKey, keyHash, err := generateNanoGateAPIKey()
+	if err != nil {
+		return "", err
+	}
+	if err := s.AddVirtualKey(context.Background(), name, keyHash); err != nil {
+		return "", fmt.Errorf("store NanoGate API key: %w", err)
+	}
+	return rawKey, nil
+}
+
+func generateNanoGateAPIKey() (string, string, error) {
+	randomBytes := make([]byte, 32)
+	if _, err := rand.Read(randomBytes); err != nil {
+		return "", "", fmt.Errorf("generate NanoGate API key: %w", err)
+	}
+	rawKey := "ng-" + hex.EncodeToString(randomBytes)
+	hash := sha256.Sum256([]byte(rawKey))
+	return rawKey, hex.EncodeToString(hash[:]), nil
 }
 
 func stats(args []string) {
@@ -219,6 +261,9 @@ func replay(args []string) {
 	}
 	if *prompt == "" {
 		log.Fatal("replay prompt is required")
+	}
+	if strings.TrimSpace(*apiKey) == "" {
+		log.Fatal("NanoGate API key required; set NANOGATE_API_KEY or pass -api-key")
 	}
 	if *model == "" {
 		path := *configPath
@@ -283,7 +328,7 @@ func printUsage() {
 	fmt.Println("  nanogate start [-config path] [-address :8080]")
 	fmt.Println("  nanogate version")
 	fmt.Println("  nanogate serve [-config path] [-address :8080] [-upstream URL]")
-	fmt.Println("  nanogate keygen [-name default] [-data-dir ./data]")
+	fmt.Println("  nanogate keygen [-name default] [-config path] [-data-dir ./data]")
 	fmt.Println("  nanogate stats [-data-dir ./data]")
 	fmt.Println("  nanogate replay [-url URL] [-model gpt-4o-mini] [-prompt text] [-api-key key]")
 	fmt.Println("  nanogate session start|report|end")
