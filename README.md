@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/assets/nanogate-mark.svg" alt="NanoGate gate mark" width="88">
   <h1>NanoGate</h1>
-  <p><strong>Keep AI agents on budget. Catch runaway loops before they run up your model bill.</strong></p>
+  <p><strong>Per-task budget and loop guardrails for coding agents—running locally, without another gateway stack. Keep AI agents on budget. Catch runaway loops before they run up your model bill.</strong></p>
 </div>
 
 ![NanoGate sits between an AI agent and its model provider, applying local budget, loop, privacy, and cache guardrails.](docs/assets/nanogate-social-preview.png)
