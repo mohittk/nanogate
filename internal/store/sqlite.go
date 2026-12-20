@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -49,6 +51,13 @@ func (s *Store) migrate(ctx context.Context) error {
 			name TEXT NOT NULL UNIQUE,
 			key_hash TEXT NOT NULL UNIQUE,
 			created_at DATETIME NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS task_sessions (
+			session_id TEXT PRIMARY KEY,
+			name TEXT NOT NULL,
+			virtual_key_id INTEGER NOT NULL UNIQUE REFERENCES virtual_keys(id),
+			created_at DATETIME NOT NULL,
+			ended_at DATETIME
 		)`,
 		`CREATE TABLE IF NOT EXISTS request_logs (
 			id INTEGER PRIMARY KEY,
@@ -103,6 +112,9 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := s.ensureColumn(ctx, "request_logs", "cost_known", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		return err
 	}
+	if err := s.ensureColumn(ctx, "request_logs", "usage_source", "TEXT NOT NULL DEFAULT 'unknown'"); err != nil {
+		return err
+	}
 	if _, err := s.DB.ExecContext(ctx,
 		`CREATE INDEX IF NOT EXISTS idx_semantic_cache_scope ON semantic_cache(model, scope_hash)`); err != nil {
 		return fmt.Errorf("create semantic cache scope index: %w", err)
@@ -145,12 +157,16 @@ func (s *Store) RecordCircuitEvent(ctx context.Context, sessionID string, simila
 }
 
 func (s *Store) RecordRequest(ctx context.Context, args RequestLog) error {
+	usageSource := args.UsageSource
+	if usageSource == "" {
+		usageSource = "unknown"
+	}
 	_, err := s.DB.ExecContext(ctx,
 		`INSERT INTO request_logs(session_id, model, status_code, provider, cache_status,
-		 input_tokens, output_tokens, estimated_cost_usd, latency_ms, created_at, cost_known)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 input_tokens, output_tokens, estimated_cost_usd, latency_ms, created_at, cost_known, usage_source)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		args.SessionID, args.Model, args.StatusCode, args.Provider, args.CacheStatus,
-		args.InputTokens, args.OutputTokens, args.EstimatedCostUSD, args.LatencyMS, time.Now().UTC(), args.CostKnown)
+		args.InputTokens, args.OutputTokens, args.EstimatedCostUSD, args.LatencyMS, time.Now().UTC(), args.CostKnown, usageSource)
 	return err
 }
 
@@ -243,15 +259,48 @@ type RequestLog struct {
 	EstimatedCostUSD float64
 	LatencyMS        int64
 	CostKnown        bool
+	UsageSource      string
 }
 
 type Stats struct {
-	RequestCount      int     `json:"request_count"`
-	CircuitEvents     int     `json:"circuit_events"`
-	CacheHits         int     `json:"cache_hits"`
-	EstimatedSpendUSD float64 `json:"estimated_spend_usd"`
-	UnpricedRequests  int     `json:"unpriced_requests"`
-	AverageLatencyMS  float64 `json:"average_latency_ms"`
+	RequestCount       int     `json:"request_count"`
+	CircuitEvents      int     `json:"circuit_events"`
+	CacheHits          int     `json:"cache_hits"`
+	EstimatedSpendUSD  float64 `json:"estimated_spend_usd"`
+	UnpricedRequests   int     `json:"unpriced_requests"`
+	AverageLatencyMS   float64 `json:"average_latency_ms"`
+	SessionName        string  `json:"session_name,omitempty"`
+	SessionBudgetUSD   float64 `json:"session_budget_usd,omitempty"`
+	RemainingBudgetUSD float64 `json:"remaining_budget_usd,omitempty"`
+}
+
+type TaskSession struct {
+	ID        string     `json:"session_id"`
+	Name      string     `json:"name"`
+	BudgetUSD float64    `json:"budget_usd"`
+	Status    string     `json:"status"`
+	CreatedAt time.Time  `json:"created_at"`
+	EndedAt   *time.Time `json:"ended_at,omitempty"`
+}
+
+type SessionReport struct {
+	SessionID             string     `json:"session_id"`
+	Name                  string     `json:"name"`
+	Status                string     `json:"status"`
+	BudgetUSD             float64    `json:"budget_usd"`
+	SpendUSD              float64    `json:"estimated_spend_usd"`
+	RemainingUSD          float64    `json:"remaining_budget_usd"`
+	RequestCount          int        `json:"request_count"`
+	ProviderInputTokens   int        `json:"provider_input_tokens"`
+	ProviderOutputTokens  int        `json:"provider_output_tokens"`
+	EstimatedInputTokens  int        `json:"estimated_input_tokens"`
+	EstimatedOutputTokens int        `json:"estimated_output_tokens"`
+	CacheHits             int        `json:"cache_hits"`
+	LoopBreakerEvents     int        `json:"loop_breaker_events"`
+	UnpricedRequests      int        `json:"unpriced_requests"`
+	BlockedRequests       int        `json:"blocked_requests"`
+	CreatedAt             time.Time  `json:"created_at"`
+	EndedAt               *time.Time `json:"ended_at,omitempty"`
 }
 
 type RequestRecord struct {
@@ -282,7 +331,8 @@ func (s *Store) Stats(ctx context.Context) (Stats, error) {
 		       COALESCE(SUM(CASE WHEN cost_known = 1 THEN estimated_cost_usd ELSE 0 END), 0),
 		       COALESCE(AVG(latency_ms), 0),
 		       COALESCE(SUM(CASE WHEN cache_status LIKE '%HIT%' THEN 1 ELSE 0 END), 0),
-		       COALESCE(SUM(CASE WHEN cost_known = 0 AND cache_status NOT LIKE '%HIT%' THEN 1 ELSE 0 END), 0)
+		       COALESCE(SUM(CASE WHEN cost_known = 0 AND cache_status NOT LIKE '%HIT%'
+		           AND cache_status NOT LIKE 'BLOCKED_%' THEN 1 ELSE 0 END), 0)
 		FROM request_logs`).Scan(
 		&stats.RequestCount,
 		&stats.EstimatedSpendUSD,
@@ -297,15 +347,96 @@ func (s *Store) Stats(ctx context.Context) (Stats, error) {
 	return stats, err
 }
 
+func (s *Store) SessionStats(ctx context.Context, sessionID string) (Stats, error) {
+	report, err := s.SessionReport(ctx, sessionID)
+	if err != nil {
+		return Stats{}, err
+	}
+	return Stats{
+		RequestCount:       report.RequestCount,
+		CircuitEvents:      report.LoopBreakerEvents,
+		CacheHits:          report.CacheHits,
+		EstimatedSpendUSD:  report.SpendUSD,
+		UnpricedRequests:   report.UnpricedRequests,
+		SessionName:        report.Name,
+		SessionBudgetUSD:   report.BudgetUSD,
+		RemainingBudgetUSD: report.RemainingUSD,
+	}, nil
+}
+
+func (s *Store) SessionReport(ctx context.Context, sessionID string) (SessionReport, error) {
+	var report SessionReport
+	var endedAt sql.NullTime
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT ts.session_id, ts.name, ts.created_at, ts.ended_at, b.max_budget_usd,
+		       COUNT(r.id),
+		       COALESCE(SUM(CASE WHEN r.cost_known = 1 AND r.cache_status NOT LIKE '%HIT%'
+		           THEN r.estimated_cost_usd ELSE 0 END), 0),
+		       COALESCE(SUM(CASE WHEN r.usage_source = 'provider' THEN r.input_tokens ELSE 0 END), 0),
+		       COALESCE(SUM(CASE WHEN r.usage_source = 'provider' THEN r.output_tokens ELSE 0 END), 0),
+		       COALESCE(SUM(CASE WHEN r.usage_source = 'estimated' THEN r.input_tokens ELSE 0 END), 0),
+		       COALESCE(SUM(CASE WHEN r.usage_source = 'estimated' THEN r.output_tokens ELSE 0 END), 0),
+		       COALESCE(SUM(CASE WHEN r.cache_status LIKE '%HIT%' THEN 1 ELSE 0 END), 0),
+		       COALESCE(SUM(CASE WHEN r.cost_known = 0 AND r.cache_status NOT LIKE '%HIT%'
+		           AND r.cache_status NOT LIKE 'BLOCKED_%' THEN 1 ELSE 0 END), 0),
+		       COALESCE(SUM(CASE WHEN r.cache_status LIKE 'BLOCKED_%'
+		           OR r.cache_status = 'BUDGET_EXCEEDED_UPSTREAM' THEN 1 ELSE 0 END), 0)
+		FROM task_sessions ts
+		JOIN session_budgets b ON b.session_id = ts.session_id
+		LEFT JOIN request_logs r ON r.session_id = ts.session_id
+		WHERE ts.session_id = ?
+		GROUP BY ts.session_id`, sessionID).Scan(
+		&report.SessionID, &report.Name, &report.CreatedAt, &endedAt, &report.BudgetUSD,
+		&report.RequestCount, &report.SpendUSD,
+		&report.ProviderInputTokens, &report.ProviderOutputTokens,
+		&report.EstimatedInputTokens, &report.EstimatedOutputTokens,
+		&report.CacheHits, &report.UnpricedRequests, &report.BlockedRequests,
+	)
+	if err == sql.ErrNoRows {
+		return report, sql.ErrNoRows
+	}
+	if err != nil {
+		return report, err
+	}
+	if endedAt.Valid {
+		report.EndedAt = &endedAt.Time
+		report.Status = "ended"
+	} else {
+		report.Status = "active"
+	}
+	report.RemainingUSD = math.Max(0, report.BudgetUSD-report.SpendUSD)
+	if err := s.DB.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM circuit_events WHERE session_id = ?`, sessionID).Scan(&report.LoopBreakerEvents); err != nil {
+		return report, err
+	}
+	return report, nil
+}
+
 func (s *Store) RecentRequests(ctx context.Context, limit int) ([]RequestRecord, error) {
+	return s.recentRequests(ctx, "", limit)
+}
+
+func (s *Store) SessionRequests(ctx context.Context, sessionID string, limit int) ([]RequestRecord, error) {
+	return s.recentRequests(ctx, sessionID, limit)
+}
+
+func (s *Store) recentRequests(ctx context.Context, sessionID string, limit int) ([]RequestRecord, error) {
 	if limit < 1 {
 		limit = 50
 	}
-	rows, err := s.DB.QueryContext(ctx, `
+	query := `
 		SELECT id, session_id, COALESCE(model,''), COALESCE(status_code,0),
 		       COALESCE(provider,''), COALESCE(cache_status,''),
 		       COALESCE(estimated_cost_usd,0), COALESCE(latency_ms,0), created_at
-		FROM request_logs ORDER BY id DESC LIMIT ?`, limit)
+		FROM request_logs`
+	args := []any{}
+	if sessionID != "" {
+		query += ` WHERE session_id = ?`
+		args = append(args, sessionID)
+	}
+	query += ` ORDER BY id DESC LIMIT ?`
+	args = append(args, limit)
+	rows, err := s.DB.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -327,13 +458,29 @@ func (s *Store) RecentRequests(ctx context.Context, limit int) ([]RequestRecord,
 }
 
 func (s *Store) RecentCircuitEvents(ctx context.Context, limit int) ([]CircuitRecord, error) {
+	return s.recentCircuitEvents(ctx, "", limit)
+}
+
+func (s *Store) SessionCircuitEvents(ctx context.Context, sessionID string, limit int) ([]CircuitRecord, error) {
+	return s.recentCircuitEvents(ctx, sessionID, limit)
+}
+
+func (s *Store) recentCircuitEvents(ctx context.Context, sessionID string, limit int) ([]CircuitRecord, error) {
 	if limit < 1 {
 		limit = 50
 	}
-	rows, err := s.DB.QueryContext(ctx, `
+	query := `
 		SELECT id, session_id, COALESCE(similarity,0),
 		       COALESCE(message,''), COALESCE(saved_estimated_usd,0), created_at
-		FROM circuit_events ORDER BY id DESC LIMIT ?`, limit)
+		FROM circuit_events`
+	args := []any{}
+	if sessionID != "" {
+		query += ` WHERE session_id = ?`
+		args = append(args, sessionID)
+	}
+	query += ` ORDER BY id DESC LIMIT ?`
+	args = append(args, limit)
+	rows, err := s.DB.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -360,6 +507,94 @@ func (s *Store) AddVirtualKey(ctx context.Context, name, keyHash string) error {
 	return err
 }
 
+func (s *Store) CreateTaskSession(ctx context.Context, sessionID, name, keyHash string, budgetUSD float64) error {
+	if strings.TrimSpace(sessionID) == "" || strings.TrimSpace(name) == "" || strings.TrimSpace(keyHash) == "" {
+		return fmt.Errorf("session ID, name, and key hash are required")
+	}
+	if math.IsNaN(budgetUSD) || math.IsInf(budgetUSD, 0) || budgetUSD <= 0 {
+		return fmt.Errorf("session budget must be a positive finite amount")
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin task session: %w", err)
+	}
+	defer tx.Rollback()
+
+	result, err := tx.ExecContext(ctx,
+		`INSERT INTO virtual_keys(name, key_hash, created_at) VALUES (?, ?, ?)`,
+		"task-session:"+sessionID, keyHash, time.Now().UTC())
+	if err != nil {
+		return fmt.Errorf("create task session key: %w", err)
+	}
+	keyID, err := result.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("read task session key ID: %w", err)
+	}
+	now := time.Now().UTC()
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO task_sessions(session_id, name, virtual_key_id, created_at)
+		 VALUES (?, ?, ?, ?)`, sessionID, name, keyID, now); err != nil {
+		return fmt.Errorf("create task session: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO session_budgets(session_id, max_budget_usd, updated_at) VALUES (?, ?, ?)`,
+		sessionID, budgetUSD, now); err != nil {
+		return fmt.Errorf("set task session budget: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit task session: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) TaskSessionByKeyHash(ctx context.Context, keyHash string) (TaskSession, bool, error) {
+	var session TaskSession
+	var endedAt sql.NullTime
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT ts.session_id, ts.name, b.max_budget_usd, ts.created_at, ts.ended_at
+		FROM task_sessions ts
+		JOIN virtual_keys vk ON vk.id = ts.virtual_key_id
+		JOIN session_budgets b ON b.session_id = ts.session_id
+		WHERE vk.key_hash = ?`, keyHash).Scan(
+		&session.ID, &session.Name, &session.BudgetUSD, &session.CreatedAt, &endedAt)
+	if err == sql.ErrNoRows {
+		return session, false, nil
+	}
+	if err != nil {
+		return session, false, err
+	}
+	if endedAt.Valid {
+		session.EndedAt = &endedAt.Time
+		session.Status = "ended"
+	} else {
+		session.Status = "active"
+	}
+	return session, true, nil
+}
+
+func (s *Store) EndTaskSession(ctx context.Context, sessionID string) (bool, error) {
+	result, err := s.DB.ExecContext(ctx,
+		`UPDATE task_sessions SET ended_at = ? WHERE session_id = ? AND ended_at IS NULL`,
+		time.Now().UTC(), sessionID)
+	if err != nil {
+		return false, err
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if updated > 0 {
+		return true, nil
+	}
+	var exists int
+	err = s.DB.QueryRowContext(ctx,
+		`SELECT 1 FROM task_sessions WHERE session_id = ?`, sessionID).Scan(&exists)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (s *Store) HasVirtualKeys(ctx context.Context) (bool, error) {
 	var count int
 	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM virtual_keys`).Scan(&count)
@@ -368,7 +603,14 @@ func (s *Store) HasVirtualKeys(ctx context.Context) (bool, error) {
 
 func (s *Store) ValidateVirtualKey(ctx context.Context, keyHash string) (bool, error) {
 	var exists int
-	err := s.DB.QueryRowContext(ctx, `SELECT 1 FROM virtual_keys WHERE key_hash = ? LIMIT 1`, keyHash).Scan(&exists)
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT 1 FROM virtual_keys vk
+		WHERE vk.key_hash = ?
+		  AND NOT EXISTS (
+		    SELECT 1 FROM task_sessions ts
+		    WHERE ts.virtual_key_id = vk.id AND ts.ended_at IS NOT NULL
+		  )
+		LIMIT 1`, keyHash).Scan(&exists)
 	if err == sql.ErrNoRows {
 		return false, nil
 	}

@@ -45,6 +45,8 @@ func main() {
 		stats(os.Args[2:])
 	case "replay":
 		replay(os.Args[2:])
+	case "session":
+		session(os.Args[2:])
 	default:
 		printUsage()
 		os.Exit(2)
@@ -284,4 +286,5 @@ func printUsage() {
 	fmt.Println("  nanogate keygen [-name default] [-data-dir ./data]")
 	fmt.Println("  nanogate stats [-data-dir ./data]")
 	fmt.Println("  nanogate replay [-url URL] [-model gpt-4o-mini] [-prompt text] [-api-key key]")
+	fmt.Println("  nanogate session start|report|end")
 }

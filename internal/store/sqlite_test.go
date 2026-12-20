@@ -15,12 +15,12 @@ func TestOpenAndMigrate(t *testing.T) {
 
 	var count int
 	err = s.DB.QueryRowContext(context.Background(),
-		`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('virtual_keys','request_logs','semantic_cache','circuit_events','session_budgets')`).Scan(&count)
+		`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('virtual_keys','task_sessions','request_logs','semantic_cache','circuit_events','session_budgets')`).Scan(&count)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if count != 5 {
-		t.Fatalf("table count = %d, want 5", count)
+	if count != 6 {
+		t.Fatalf("table count = %d, want 6", count)
 	}
 }
 
@@ -108,6 +108,91 @@ func TestSessionBudgetPersistsLowestCap(t *testing.T) {
 	}
 }
 
+func TestTaskSessionLifecycleAndMetadataReport(t *testing.T) {
+	s, err := Open(t.TempDir() + "/task-session.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+
+	if err := s.CreateTaskSession(ctx, "task-one", "Fix login flow", "key-hash", 0.1); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []RequestLog{
+		{SessionID: "task-one", StatusCode: 200, CacheStatus: "MISS", InputTokens: 10, OutputTokens: 3,
+			EstimatedCostUSD: 0.02, CostKnown: true, UsageSource: "provider"},
+		{SessionID: "task-one", StatusCode: 200, CacheStatus: "MISS", InputTokens: 8, OutputTokens: 2,
+			EstimatedCostUSD: 0.01, CostKnown: true, UsageSource: "estimated"},
+		{SessionID: "task-one", StatusCode: 200, CacheStatus: "HIT", CostKnown: true, UsageSource: "none"},
+		{SessionID: "task-one", StatusCode: 429, CacheStatus: "BLOCKED_BUDGET"},
+		{SessionID: "task-one", StatusCode: 200, CacheStatus: "MISS", CostKnown: false},
+		{SessionID: "other-task", StatusCode: 200, CacheStatus: "MISS", CostKnown: true, EstimatedCostUSD: 1},
+	} {
+		if err := s.RecordRequest(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.RecordCircuitEvent(ctx, "task-one", 0.95, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	session, found, err := s.TaskSessionByKeyHash(ctx, "key-hash")
+	if err != nil || !found {
+		t.Fatalf("session lookup found=%v err=%v", found, err)
+	}
+	if session.ID != "task-one" || session.Name != "Fix login flow" || session.BudgetUSD != 0.1 {
+		t.Fatalf("unexpected task session: %+v", session)
+	}
+	valid, err := s.ValidateVirtualKey(ctx, "key-hash")
+	if err != nil || !valid {
+		t.Fatalf("active task key valid=%v err=%v", valid, err)
+	}
+
+	report, err := s.SessionReport(ctx, "task-one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Status != "active" || report.RequestCount != 5 || report.CacheHits != 1 ||
+		report.LoopBreakerEvents != 1 || report.BlockedRequests != 1 || report.UnpricedRequests != 1 {
+		t.Fatalf("unexpected task receipt counts: %+v", report)
+	}
+	if report.ProviderInputTokens != 10 || report.ProviderOutputTokens != 3 ||
+		report.EstimatedInputTokens != 8 || report.EstimatedOutputTokens != 2 {
+		t.Fatalf("unexpected token sources: %+v", report)
+	}
+	if report.SpendUSD < 0.029999 || report.SpendUSD > 0.030001 ||
+		report.RemainingUSD < 0.069999 || report.RemainingUSD > 0.070001 {
+		t.Fatalf("unexpected budget receipt: %+v", report)
+	}
+	records, err := s.SessionRequests(ctx, "task-one", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, record := range records {
+		if record.SessionID != "task-one" {
+			t.Fatalf("session request list leaked another session: %+v", record)
+		}
+	}
+
+	found, err = s.EndTaskSession(ctx, "task-one")
+	if err != nil || !found {
+		t.Fatalf("end session found=%v err=%v", found, err)
+	}
+	valid, err = s.ValidateVirtualKey(ctx, "key-hash")
+	if err != nil || valid {
+		t.Fatalf("ended task key valid=%v err=%v", valid, err)
+	}
+	report, err = s.SessionReport(ctx, "task-one")
+	if err != nil || report.Status != "ended" || report.EndedAt == nil {
+		t.Fatalf("ended session report=%+v err=%v", report, err)
+	}
+	found, err = s.EndTaskSession(ctx, "task-one")
+	if err != nil || !found {
+		t.Fatalf("idempotent end found=%v err=%v", found, err)
+	}
+}
+
 func TestOpenAddsHardeningColumnsToExistingDatabase(t *testing.T) {
 	path := t.TempDir() + "/existing.db"
 	db, err := sql.Open("sqlite", path)
@@ -163,5 +248,26 @@ func TestOpenAddsHardeningColumnsToExistingDatabase(t *testing.T) {
 		if !found {
 			t.Fatalf("migration did not add %s.%s", table, column)
 		}
+	}
+	rows, err := s.DB.Query("PRAGMA table_info(request_logs)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for rows.Next() {
+		var cid, notNull, primaryKey int
+		var name, dataType string
+		var defaultValue any
+		if err := rows.Scan(&cid, &name, &dataType, &notNull, &defaultValue, &primaryKey); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		found = found || name == "usage_source"
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !found {
+		t.Fatal("migration did not add request_logs.usage_source")
 	}
 }

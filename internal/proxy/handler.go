@@ -43,6 +43,8 @@ type Handler struct {
 	PIIEnabled      bool
 }
 
+type taskSessionContextKey struct{}
+
 func NewHandler(upstreamBaseURL, upstreamAPIKey string, s *store.Store) *Handler {
 	return &Handler{
 		UpstreamBaseURL: strings.TrimRight(upstreamBaseURL, "/"),
@@ -71,9 +73,13 @@ func (h *Handler) Routes() http.Handler {
 		protected.Use(h.authentication)
 		protected.Get("/v1/models", h.models)
 		protected.Post("/v1/chat/completions", h.chatCompletions)
-		protected.Get("/api/stats", h.stats)
-		protected.Get("/api/requests", h.requests)
-		protected.Get("/api/circuit-events", h.circuitEvents)
+	})
+	r.Group(func(dashboard chi.Router) {
+		dashboard.Use(h.authentication)
+		dashboard.Get("/api/stats", h.stats)
+		dashboard.Get("/api/requests", h.requests)
+		dashboard.Get("/api/circuit-events", h.circuitEvents)
+		dashboard.Get("/api/session", h.sessionReport)
 	})
 	return r
 }
@@ -104,6 +110,21 @@ func (h *Handler) authentication(next http.Handler) http.Handler {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			writeAPIError(w, http.StatusUnauthorized, "invalid_api_key", "NanoGate API key is missing or invalid")
 			return
+		}
+		if h.Store != nil {
+			tokenHash := sha256.Sum256([]byte(token))
+			session, found, err := h.Store.TaskSessionByKeyHash(r.Context(), fmt.Sprintf("%x", tokenHash))
+			if err != nil {
+				writeAPIError(w, http.StatusInternalServerError, "server_error", "could not load task session")
+				return
+			}
+			if found {
+				if session.EndedAt != nil {
+					writeAPIError(w, http.StatusUnauthorized, "invalid_api_key", "NanoGate task session has ended")
+					return
+				}
+				r = r.WithContext(context.WithValue(r.Context(), taskSessionContextKey{}, session))
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -163,7 +184,13 @@ func (h *Handler) stats(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, store.Stats{})
 		return
 	}
-	stats, err := h.Store.Stats(r.Context())
+	var stats store.Stats
+	var err error
+	if session, scoped := taskSessionFromRequest(r); scoped {
+		stats, err = h.Store.SessionStats(r.Context(), session.ID)
+	} else {
+		stats, err = h.Store.Stats(r.Context())
+	}
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "server_error", "could not read stats")
 		return
@@ -176,7 +203,13 @@ func (h *Handler) requests(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, []store.RequestRecord{})
 		return
 	}
-	records, err := h.Store.RecentRequests(r.Context(), 50)
+	var records []store.RequestRecord
+	var err error
+	if session, scoped := taskSessionFromRequest(r); scoped {
+		records, err = h.Store.SessionRequests(r.Context(), session.ID, 50)
+	} else {
+		records, err = h.Store.RecentRequests(r.Context(), 50)
+	}
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "server_error", "could not read requests")
 		return
@@ -189,12 +222,36 @@ func (h *Handler) circuitEvents(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, []store.CircuitRecord{})
 		return
 	}
-	records, err := h.Store.RecentCircuitEvents(r.Context(), 50)
+	var records []store.CircuitRecord
+	var err error
+	if session, scoped := taskSessionFromRequest(r); scoped {
+		records, err = h.Store.SessionCircuitEvents(r.Context(), session.ID, 50)
+	} else {
+		records, err = h.Store.RecentCircuitEvents(r.Context(), 50)
+	}
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "server_error", "could not read circuit events")
 		return
 	}
 	writeJSON(w, http.StatusOK, records)
+}
+
+func (h *Handler) sessionReport(w http.ResponseWriter, r *http.Request) {
+	if h.Store == nil {
+		writeAPIError(w, http.StatusNotFound, "not_found", "task session report is unavailable")
+		return
+	}
+	session, scoped := taskSessionFromRequest(r)
+	if !scoped {
+		writeAPIError(w, http.StatusNotFound, "not_found", "task session report is unavailable")
+		return
+	}
+	report, err := h.Store.SessionReport(r.Context(), session.ID)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "server_error", "could not read task session report")
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
 }
 
 func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
@@ -214,7 +271,7 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Raw = body
-	sessionID := requestSessionID(r)
+	sessionID := sessionIDForRequest(r)
 	if h.Store != nil {
 		persistedSpend, spendErr := h.Store.SessionSpend(r.Context(), sessionID)
 		if spendErr != nil {
@@ -260,6 +317,11 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 				slog.Error("record circuit event", "error", err)
 			}
 		}
+		h.recordRequest(r.Context(), store.RequestLog{
+			SessionID: sessionID, Model: req.Model, StatusCode: http.StatusTooManyRequests,
+			Provider: h.UpstreamBaseURL, CacheStatus: "BLOCKED_LOOP",
+			LatencyMS: time.Since(start).Milliseconds(), UsageSource: "none",
+		})
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusTooManyRequests)
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -300,9 +362,18 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 	inputTokens := firewall.EstimateInputTokens(body)
 	inputCost, pricingKnown := h.estimateCost(req.Model, inputTokens, 0)
+	recordBudgetBlocked := func(cacheStatus string, statusCode, tokens int) {
+		h.recordRequest(r.Context(), store.RequestLog{
+			SessionID: sessionID, Model: req.Model, StatusCode: statusCode,
+			Provider: h.UpstreamBaseURL, CacheStatus: cacheStatus,
+			InputTokens: tokens, LatencyMS: time.Since(start).Milliseconds(),
+			UsageSource: "estimated",
+		})
+	}
 	if budgetCap > 0 {
 		pricing, known := h.lookupPricing(req.Model)
 		if !known {
+			recordBudgetBlocked("BLOCKED_BUDGET_UNPRICED", http.StatusUnprocessableEntity, inputTokens)
 			writeAPIError(w, http.StatusUnprocessableEntity, "pricing_unavailable",
 				"cannot enforce X-Max-Budget-USD because NanoGate has no pricing for this model")
 			return
@@ -310,19 +381,21 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 		var available float64
 		reservation, available, _ = h.BudgetTracker.ReserveRemaining(sessionID, budgetCap)
 		if reservation == nil || available <= inputCost {
+			recordBudgetBlocked("BLOCKED_BUDGET", http.StatusTooManyRequests, inputTokens)
 			writeBudgetExceeded(w)
 			return
 		}
-		maxOutputTokens := 4096
+		const maxBudgetedOutputTokens = 4096
+		maxOutputTokens := maxBudgetedOutputTokens
 		if pricing.OutputPerMillionUSD > 0 {
 			affordableTokens := (available - inputCost) * 1_000_000 / pricing.OutputPerMillionUSD
-			maxOutputTokens = 1_000_000
 			if affordableTokens < float64(maxOutputTokens) {
 				maxOutputTokens = int(affordableTokens)
 			}
 		}
 		if maxOutputTokens < 1 {
 			h.BudgetTracker.Release(reservation)
+			recordBudgetBlocked("BLOCKED_BUDGET", http.StatusTooManyRequests, inputTokens)
 			writeBudgetExceeded(w)
 			return
 		}
@@ -341,6 +414,7 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 		inputCost, pricingKnown = h.estimateCost(req.Model, inputTokens, 0)
 		if inputCost >= available {
 			h.BudgetTracker.Release(reservation)
+			recordBudgetBlocked("BLOCKED_BUDGET", http.StatusTooManyRequests, inputTokens)
 			writeBudgetExceeded(w)
 			return
 		}
@@ -389,7 +463,8 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 				if err := h.Store.RecordRequest(r.Context(), store.RequestLog{
 					SessionID: sessionID, Model: req.Model, StatusCode: http.StatusOK,
 					Provider: h.UpstreamBaseURL, CacheStatus: "HIT", CostKnown: pricingKnown,
-					LatencyMS: time.Since(start).Milliseconds(),
+					UsageSource: "none",
+					LatencyMS:   time.Since(start).Milliseconds(),
 				}); err != nil {
 					slog.Error("record cache-hit request", "error", err)
 				}
@@ -422,7 +497,8 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 					if err := h.Store.RecordRequest(r.Context(), store.RequestLog{
 						SessionID: sessionID, Model: req.Model, StatusCode: http.StatusOK,
 						Provider: h.UpstreamBaseURL, CacheStatus: "SEMANTIC_HIT", CostKnown: pricingKnown,
-						LatencyMS: time.Since(start).Milliseconds(),
+						UsageSource: "none",
+						LatencyMS:   time.Since(start).Milliseconds(),
 					}); err != nil {
 						slog.Error("record semantic cache-hit request", "error", err)
 					}
@@ -435,6 +511,8 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 	var estimatedCost float64
 	var promptTokens, completionTokens int
 	costKnown := pricingKnown
+	usageSource := "estimated"
+	requestCacheStatus := "MISS"
 	upstreamURL := h.UpstreamBaseURL + "/v1/chat/completions"
 	upstreamContext, cancelUpstream := context.WithCancel(r.Context())
 	defer cancelUpstream()
@@ -457,11 +535,11 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 			estimatedCost = reservedAmount
 			costKnown = pricingKnown
 		}
-		h.recordRequest(store.RequestLog{
+		h.recordRequest(r.Context(), store.RequestLog{
 			SessionID: sessionID, Model: req.Model, StatusCode: http.StatusBadGateway,
 			Provider: h.UpstreamBaseURL, CacheStatus: "MISS",
 			InputTokens: inputTokens, EstimatedCostUSD: estimatedCost,
-			CostKnown: costKnown, LatencyMS: time.Since(start).Milliseconds(),
+			CostKnown: costKnown, UsageSource: "estimated", LatencyMS: time.Since(start).Milliseconds(),
 		})
 		writeAPIError(w, http.StatusBadGateway, "upstream_error", err.Error())
 		return
@@ -492,6 +570,10 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 		promptTokens = streamResult.promptTokens
 		completionTokens = streamResult.completionTokens
 		costKnown = streamResult.costKnown
+		usageSource = streamResult.usageSource
+		if streamResult.budgetExceeded {
+			requestCacheStatus = "BLOCKED_BUDGET_STREAM"
+		}
 		setCostEstimateHeaders(w.Header(), estimatedCost, costKnown)
 	} else {
 		responseBody, readErr := io.ReadAll(resp.Body)
@@ -501,11 +583,11 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 				reservation = nil
 				costKnown = pricingKnown
 			}
-			h.recordRequest(store.RequestLog{
+			h.recordRequest(r.Context(), store.RequestLog{
 				SessionID: sessionID, Model: req.Model, StatusCode: http.StatusBadGateway,
 				Provider: h.UpstreamBaseURL, CacheStatus: "MISS",
 				InputTokens: inputTokens, EstimatedCostUSD: estimatedCost,
-				CostKnown: costKnown, LatencyMS: time.Since(start).Milliseconds(),
+				CostKnown: costKnown, UsageSource: "estimated", LatencyMS: time.Since(start).Milliseconds(),
 			})
 			writeAPIError(w, http.StatusBadGateway, "upstream_error", "could not read upstream response")
 			return
@@ -514,6 +596,7 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 		if json.Unmarshal(responseBody, &upstreamResponse) == nil && upstreamResponse.Usage != nil {
 			promptTokens = upstreamResponse.Usage.PromptTokens
 			completionTokens = upstreamResponse.Usage.CompletionTokens
+			usageSource = "provider"
 		} else {
 			promptTokens = inputTokens
 			completionTokens = responseCompletionTokens(responseBody)
@@ -524,6 +607,13 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 			if costKnown && !h.BudgetTracker.SetActual(reservation, estimatedCost) {
 				h.BudgetTracker.Finish(reservation, estimatedCost)
 				reservation = nil
+				h.recordRequest(r.Context(), store.RequestLog{
+					SessionID: sessionID, Model: req.Model, StatusCode: http.StatusTooManyRequests,
+					Provider: h.UpstreamBaseURL, CacheStatus: "BUDGET_EXCEEDED_UPSTREAM",
+					InputTokens: promptTokens, OutputTokens: completionTokens,
+					EstimatedCostUSD: estimatedCost, CostKnown: true, UsageSource: usageSource,
+					LatencyMS: time.Since(start).Milliseconds(),
+				})
 				writeBudgetExceeded(w)
 				return
 			}
@@ -547,9 +637,9 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 	if h.Store != nil {
 		if err := h.Store.RecordRequest(r.Context(), store.RequestLog{
 			SessionID: sessionID, Model: req.Model, StatusCode: status,
-			Provider: h.UpstreamBaseURL, CacheStatus: "MISS",
+			Provider: h.UpstreamBaseURL, CacheStatus: requestCacheStatus,
 			InputTokens: promptTokens, OutputTokens: completionTokens,
-			EstimatedCostUSD: estimatedCost, CostKnown: costKnown,
+			EstimatedCostUSD: estimatedCost, CostKnown: costKnown, UsageSource: usageSource,
 			LatencyMS: time.Since(start).Milliseconds(),
 		}); err != nil {
 			slog.Error("record completed request", "error", err)
@@ -557,11 +647,11 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *Handler) recordRequest(args store.RequestLog) {
+func (h *Handler) recordRequest(ctx context.Context, args store.RequestLog) {
 	if h.Store == nil {
 		return
 	}
-	if err := h.Store.RecordRequest(context.Background(), args); err != nil {
+	if err := h.Store.RecordRequest(ctx, args); err != nil {
 		slog.Error("record request", "error", err)
 	}
 }
@@ -571,6 +661,8 @@ type streamResult struct {
 	promptTokens     int
 	completionTokens int
 	costKnown        bool
+	usageSource      string
+	budgetExceeded   bool
 }
 
 func (h *Handler) relaySSE(
@@ -587,7 +679,7 @@ func (h *Handler) relaySSE(
 	identity cache.RequestIdentity,
 	cacheQueryVector [256]float32,
 ) streamResult {
-	result := streamResult{promptTokens: inputTokens, costKnown: costKnown}
+	result := streamResult{promptTokens: inputTokens, costKnown: costKnown, usageSource: "estimated"}
 	if costKnown {
 		result.cost, _ = h.estimateCost(model, inputTokens, 0)
 	}
@@ -640,8 +732,10 @@ func (h *Handler) relaySSE(
 					if frame.Usage != nil {
 						result.promptTokens = frame.Usage.PromptTokens
 						result.completionTokens = frame.Usage.CompletionTokens
+						result.usageSource = "provider"
 					}
 					if !updateActual() {
+						result.budgetExceeded = true
 						writeSSEBudgetExceeded(w, flusher)
 						cancel()
 						h.BudgetTracker.Finish(reservation, result.cost)
@@ -987,6 +1081,18 @@ func setCostEstimateHeaders(header http.Header, costUSD float64, known bool) {
 	}
 	header.Set("X-NanoGate-Cost-Estimate", fmt.Sprintf("%.6f", costUSD))
 	header.Set("X-NanoGate-Cost-Currency", "USD")
+}
+
+func taskSessionFromRequest(r *http.Request) (store.TaskSession, bool) {
+	session, ok := r.Context().Value(taskSessionContextKey{}).(store.TaskSession)
+	return session, ok
+}
+
+func sessionIDForRequest(r *http.Request) string {
+	if session, scoped := taskSessionFromRequest(r); scoped {
+		return session.ID
+	}
+	return requestSessionID(r)
 }
 
 func stringPointer(value string) *string {
