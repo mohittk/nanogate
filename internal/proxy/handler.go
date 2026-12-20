@@ -8,7 +8,6 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
-	"html"
 	"io"
 	"log/slog"
 	"math"
@@ -217,8 +216,6 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "dashboard unavailable", http.StatusInternalServerError)
 		return
 	}
-	content = bytes.Replace(content, []byte(`data-default-model=""`),
-		[]byte(`data-default-model="`+html.EscapeString(h.DefaultModel)+`"`), 1)
 	localOwner := "false"
 	if isLocalOwnerRequest(r) {
 		localOwner = "true"
@@ -250,22 +247,25 @@ func (h *Handler) stats(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) requests(w http.ResponseWriter, r *http.Request) {
-	if h.Store == nil {
-		writeJSON(w, http.StatusOK, []store.RequestRecord{})
+	filters, err := parseRequestFilters(r.URL.Query())
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	var records []store.RequestRecord
-	var err error
-	if session, scoped := taskSessionFromRequest(r); scoped {
-		records, err = h.Store.SessionRequests(r.Context(), session.ID, 50)
-	} else {
-		records, err = h.Store.RecentRequests(r.Context(), 50)
+	if h.Store == nil {
+		writeJSON(w, http.StatusOK, store.RequestPage{Requests: []store.RequestRecord{}})
+		return
 	}
+	sessionID := ""
+	if session, scoped := taskSessionFromRequest(r); scoped {
+		sessionID = session.ID
+	}
+	page, err := h.Store.RequestsPage(r.Context(), sessionID, filters)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "server_error", "could not read requests")
 		return
 	}
-	writeJSON(w, http.StatusOK, records)
+	writeJSON(w, http.StatusOK, page)
 }
 
 func (h *Handler) circuitEvents(w http.ResponseWriter, r *http.Request) {

@@ -53,12 +53,12 @@ func TestLocalOwnerDashboardUsesGlobalViewWithoutAPIKey(t *testing.T) {
 	requestsRequest.RemoteAddr = "127.0.0.1:49100"
 	requestsResponse := httptest.NewRecorder()
 	routes.ServeHTTP(requestsResponse, requestsRequest)
-	var records []store.RequestRecord
-	if err := json.Unmarshal(requestsResponse.Body.Bytes(), &records); err != nil {
+	var page store.RequestPage
+	if err := json.Unmarshal(requestsResponse.Body.Bytes(), &page); err != nil {
 		t.Fatal(err)
 	}
-	if requestsResponse.Code != http.StatusOK || len(records) != 2 {
-		t.Fatalf("local owner did not get all recent requests: status=%d records=%+v", requestsResponse.Code, records)
+	if requestsResponse.Code != http.StatusOK || len(page.Requests) != 2 {
+		t.Fatalf("local owner did not get all requests: status=%d page=%+v", requestsResponse.Code, page)
 	}
 
 	dashboardRequest := httptest.NewRequest(http.MethodGet, "/ui", nil)

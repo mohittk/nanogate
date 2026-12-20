@@ -90,7 +90,7 @@ Other protections include:
 - Repeated similar prompts in a session can trip a temporary circuit breaker.
 - Eligible deterministic requests can be cached in SQLite; tool-using requests bypass the cache.
 - Supported PII is replaced before forwarding and restored in responses. Use test data when checking this behavior.
-- `nanogate start` uses the selected model as the dashboard replay default and opens the embedded dashboard.
+- `nanogate start` opens the embedded dashboard.
 
 Budget estimates use provider token usage when available, otherwise a conservative token estimate. They are estimates, not an exact billing guarantee. Unknown-priced models are rejected for capped requests rather than assigned an invented rate.
 
@@ -118,6 +118,12 @@ nanogate session report <session-id>
 nanogate session report -json <session-id>
 nanogate session end <session-id>
 ```
+
+### Dashboard request history
+
+The authenticated `GET /api/requests` endpoint returns 25 requests by default and supports cursor pagination with `limit` (1-100) and `cursor` (the previous response's `next_cursor`). The response contains `requests` and `has_more`; when more results exist, `next_cursor` is the ID to pass on the next request. Cursors use descending request IDs, so new requests do not shift results on later pages.
+
+Filters apply across the full request history and can be combined: `q` searches task/session IDs and model names, `status` matches an HTTP status code, and `cache_status` matches a cache result. Repeat the same filters when requesting the next cursor. Task-session keys remain restricted to their own session; global keys can browse all sessions.
 
 The receipt shows estimated spend, remaining budget, request and cache counts, loop-breaker and blocked-request counts, and provider-reported versus estimated token usage. Spend is an estimate, not a provider invoice. The receipt excludes prompt and response text; however, NanoGate's local response cache can store request and response data while enabled. Set `cache.enabled: false` in the configuration to disable that cache. The dashboard opened with a task-session key is limited to that session.
 
