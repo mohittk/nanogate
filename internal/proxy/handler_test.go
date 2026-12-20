@@ -25,7 +25,7 @@ func TestModels(t *testing.T) {
 	}
 }
 
-func TestModelsAndDashboardUseConfiguredDefaultModel(t *testing.T) {
+func TestModelsUseConfiguredDefaultModelAndDashboardOmitsReplay(t *testing.T) {
 	h := NewHandler("http://127.0.0.1:1", "", nil)
 	h.DefaultModel = "gemma-4-E4B-it"
 	routes := h.Routes()
@@ -38,8 +38,9 @@ func TestModelsAndDashboardUseConfiguredDefaultModel(t *testing.T) {
 
 	dashboard := httptest.NewRecorder()
 	routes.ServeHTTP(dashboard, httptest.NewRequest(http.MethodGet, "/ui", nil))
-	if dashboard.Code != http.StatusOK || !strings.Contains(dashboard.Body.String(), `data-default-model="gemma-4-E4B-it"`) {
-		t.Fatalf("dashboard response missing configured model: %d", dashboard.Code)
+	if dashboard.Code != http.StatusOK || strings.Contains(dashboard.Body.String(), "Prompt replay") ||
+		strings.Contains(dashboard.Body.String(), `data-default-model=`) {
+		t.Fatalf("dashboard retained replay UI: %d", dashboard.Code)
 	}
 }
 
@@ -86,7 +87,7 @@ func TestDashboardAndStats(t *testing.T) {
 	if dashboardResponse.Code != http.StatusOK {
 		t.Fatalf("dashboard status = %d, want 200", dashboardResponse.Code)
 	}
-	if !strings.Contains(dashboardResponse.Body.String(), "NanoGate Replay") {
+	if !strings.Contains(dashboardResponse.Body.String(), "NanoGate Dashboard") {
 		t.Fatal("dashboard HTML missing")
 	}
 

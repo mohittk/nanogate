@@ -98,6 +98,9 @@ func (s *Store) migrate(ctx context.Context) error {
 			updated_at DATETIME NOT NULL
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_request_logs_created ON request_logs(created_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_request_logs_session_id ON request_logs(session_id, id DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_request_logs_status_id ON request_logs(status_code, id DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_request_logs_cache_id ON request_logs(cache_status, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_circuit_events_created ON circuit_events(created_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_semantic_cache_model ON semantic_cache(model)`,
 	}
@@ -315,6 +318,20 @@ type RequestRecord struct {
 	CreatedAt     time.Time `json:"created_at"`
 }
 
+type RequestFilters struct {
+	Search      string
+	StatusCode  *int
+	CacheStatus string
+	Cursor      int64
+	Limit       int
+}
+
+type RequestPage struct {
+	Requests   []RequestRecord `json:"requests"`
+	HasMore    bool            `json:"has_more"`
+	NextCursor int64           `json:"next_cursor,omitempty"`
+}
+
 type CircuitRecord struct {
 	ID                int64     `json:"id"`
 	SessionID         string    `json:"session_id"`
@@ -413,36 +430,65 @@ func (s *Store) SessionReport(ctx context.Context, sessionID string) (SessionRep
 }
 
 func (s *Store) RecentRequests(ctx context.Context, limit int) ([]RequestRecord, error) {
-	return s.recentRequests(ctx, "", limit)
+	page, err := s.RequestsPage(ctx, "", RequestFilters{Limit: limit})
+	return page.Requests, err
 }
 
 func (s *Store) SessionRequests(ctx context.Context, sessionID string, limit int) ([]RequestRecord, error) {
-	return s.recentRequests(ctx, sessionID, limit)
+	page, err := s.RequestsPage(ctx, sessionID, RequestFilters{Limit: limit})
+	return page.Requests, err
 }
 
-func (s *Store) recentRequests(ctx context.Context, sessionID string, limit int) ([]RequestRecord, error) {
+func (s *Store) RequestsPage(ctx context.Context, sessionID string, filters RequestFilters) (RequestPage, error) {
+	page := RequestPage{Requests: make([]RequestRecord, 0)}
+	limit := filters.Limit
 	if limit < 1 {
 		limit = 50
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	if filters.Cursor < 0 {
+		return page, fmt.Errorf("request cursor must not be negative")
 	}
 	query := `
 		SELECT id, session_id, COALESCE(model,''), COALESCE(status_code,0),
 		       COALESCE(provider,''), COALESCE(cache_status,''),
 		       COALESCE(estimated_cost_usd,0), COALESCE(latency_ms,0), created_at
 		FROM request_logs`
+	conditions := make([]string, 0, 7)
 	args := []any{}
 	if sessionID != "" {
-		query += ` WHERE session_id = ?`
+		conditions = append(conditions, `session_id = ?`)
 		args = append(args, sessionID)
 	}
+	if filters.Cursor > 0 {
+		conditions = append(conditions, `id < ?`)
+		args = append(args, filters.Cursor)
+	}
+	if filters.Search != "" {
+		conditions = append(conditions, `(instr(lower(COALESCE(session_id,'')), lower(?)) > 0 OR instr(lower(COALESCE(model,'')), lower(?)) > 0)`)
+		args = append(args, filters.Search, filters.Search)
+	}
+	if filters.StatusCode != nil {
+		conditions = append(conditions, `status_code = ?`)
+		args = append(args, *filters.StatusCode)
+	}
+	if filters.CacheStatus != "" {
+		conditions = append(conditions, `lower(COALESCE(cache_status,'')) = lower(?)`)
+		args = append(args, filters.CacheStatus)
+	}
+	if len(conditions) > 0 {
+		query += ` WHERE ` + strings.Join(conditions, ` AND `)
+	}
 	query += ` ORDER BY id DESC LIMIT ?`
-	args = append(args, limit)
+	args = append(args, limit+1)
 	rows, err := s.DB.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return page, err
 	}
 	defer rows.Close()
 
-	var records []RequestRecord
 	for rows.Next() {
 		var record RequestRecord
 		if err := rows.Scan(
@@ -450,11 +496,19 @@ func (s *Store) recentRequests(ctx context.Context, sessionID string, limit int)
 			&record.Provider, &record.CacheStatus, &record.EstimatedCost,
 			&record.LatencyMS, &record.CreatedAt,
 		); err != nil {
-			return nil, err
+			return page, err
 		}
-		records = append(records, record)
+		page.Requests = append(page.Requests, record)
 	}
-	return records, rows.Err()
+	if err := rows.Err(); err != nil {
+		return page, err
+	}
+	if len(page.Requests) > limit {
+		page.HasMore = true
+		page.Requests = page.Requests[:limit]
+		page.NextCursor = page.Requests[len(page.Requests)-1].ID
+	}
+	return page, nil
 }
 
 func (s *Store) RecentCircuitEvents(ctx context.Context, limit int) ([]CircuitRecord, error) {

@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>NanoGate Replay</title>
+  <title>NanoGate Dashboard</title>
   <style>
     :root { color-scheme: dark; --bg:#090b10; --panel:#11151d; --line:#252c38; --text:#edf2ff; --muted:#98a3b7; --accent:#6ee7b7; --danger:#fb7185; }
     * { box-sizing:border-box; }
-    body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 ui-sans-serif,system-ui,sans-serif; }
+    body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
     header { display:flex; align-items:center; justify-content:space-between; padding:18px 24px; border-bottom:1px solid var(--line); }
     .brand { display:flex; align-items:center; gap:10px; }
     .brand-mark { width:28px; height:28px; }
@@ -16,34 +16,41 @@
     .cards { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:12px; margin-bottom:18px; }
     .card,.panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; }
     .card { padding:14px; } .card strong { display:block; margin-top:5px; font-size:24px; }
-    .muted { color:var(--muted); } .grid { display:grid; grid-template-columns:minmax(0,1fr) 420px; gap:18px; }
+    .muted { color:var(--muted); } .grid { display:grid; grid-template-columns:1fr; gap:18px; }
     .panel { overflow:hidden; } .panel h2 { padding:13px 16px; border-bottom:1px solid var(--line); }
     .session-panel { padding:14px 16px; margin-bottom:18px; }
     .session-panel h2 { padding:0 0 8px; border:0; }
     .session-meta { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
     progress { width:100%; height:10px; accent-color:var(--accent); }
-    .request-search { padding:10px 12px 0; }
-    .request-search input { margin:0; }
-    .table-scroll { max-width:100%; overflow-x:auto; }
-    .request-table { min-width:920px; table-layout:fixed; }
-    .request-table col:nth-child(1) { width:100px; }
+    .request-controls { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; padding:12px; }
+    .request-controls label { display:flex; flex-direction:column; color:var(--muted); font-size:12px; }
+    .request-controls input,.request-controls select { min-width:0; margin:4px 0 0; }
+    .request-controls button { width:auto; align-self:end; }
+    .request-state { padding:0 12px 10px; }
+    .request-table-wrap { overflow-x:auto; }
+    .request-table { min-width:1060px; table-layout:fixed; }
+    .request-table col:nth-child(1) { width:240px; }
     .request-table col:nth-child(2) { width:150px; }
     .request-table col:nth-child(3) { width:290px; }
     .request-table col:nth-child(4) { width:90px; }
     .request-table col:nth-child(5) { width:190px; }
     .request-table col:nth-child(6) { width:100px; }
     .request-table th,.request-table td { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .request-table td:first-child,.request-table td:nth-child(3) { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-variant-numeric:tabular-nums; }
+    .request-pagination { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px; }
+    .request-pagination button { width:auto; min-width:100px; }
+    button:disabled { opacity:.5; cursor:default; }
     table { width:100%; border-collapse:collapse; } th,td { text-align:left; padding:9px 12px; border-bottom:1px solid var(--line); }
     th { color:var(--muted); font-size:12px; } td { font-size:12px; }
-    textarea,input { width:100%; border:1px solid var(--line); border-radius:7px; background:#0b0e14; color:var(--text); padding:10px; }
-    textarea { min-height:220px; resize:vertical; } input { margin:10px 0; }
-    .form { padding:16px; } button { width:100%; border:0; border-radius:7px; background:var(--accent); color:#07110c; font-weight:700; padding:10px; cursor:pointer; }
-    pre { white-space:pre-wrap; max-height:300px; overflow:auto; background:#0b0e14; border-radius:7px; padding:12px; }
+    input,select { width:100%; border:1px solid var(--line); border-radius:7px; background:#0b0e14; color:var(--text); padding:10px; }
+    input { margin:10px 0; }
+    button { width:100%; border:0; border-radius:7px; background:var(--accent); color:#07110c; font-weight:700; padding:10px; cursor:pointer; }
     .danger { color:var(--danger); } .pill { padding:2px 6px; border:1px solid var(--line); border-radius:999px; }
     @media(max-width:900px){ .cards{grid-template-columns:repeat(2,1fr)} .grid{grid-template-columns:1fr} }
+    @media(max-width:600px){ .request-controls{grid-template-columns:repeat(2,minmax(0,1fr))} }
   </style>
 </head>
-<body data-default-model="" data-local-owner="">
+<body data-local-owner="">
   <header>
     <div class="brand">
       <svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true">
@@ -72,31 +79,47 @@
     </section>
     <section class="grid">
       <div class="panel">
-        <h2>Recent requests</h2>
-        <div class="request-search">
-          <input id="requestSearch" type="search" aria-label="Search recent requests"
-            placeholder="Search task/session ID, model, status, or cache">
+        <h2>Request history</h2>
+        <div class="request-controls">
+          <label for="requestSearch">Search task/session ID or model
+            <input id="requestSearch" type="search" placeholder="Search request history">
+          </label>
+          <label for="requestStatus">Status code
+            <input id="requestStatus" type="number" min="100" max="599" step="1" placeholder="Any status">
+          </label>
+          <label for="requestCache">Cache result
+            <select id="requestCache">
+              <option value="">All cache results</option>
+              <option>HIT</option>
+              <option>SEMANTIC_HIT</option>
+              <option>MISS</option>
+              <option>BLOCKED_LOOP</option>
+              <option>BLOCKED_BUDGET</option>
+              <option>BLOCKED_BUDGET_UNPRICED</option>
+              <option>BUDGET_EXCEEDED_UPSTREAM</option>
+            </select>
+          </label>
+          <button id="clearRequestFilters" type="button">Clear filters</button>
         </div>
-        <div class="table-scroll">
-          <table class="request-table"><colgroup><col><col><col><col><col><col></colgroup><thead><tr><th>Time</th><th>Model</th><th>Session</th><th>Status</th><th>Cache / result</th><th>Latency</th></tr></thead><tbody id="requestRows"></tbody></table>
+        <p id="requestState" class="request-state muted" role="status" aria-live="polite">Loading requests...</p>
+        <div id="requestTableWrap" class="request-table-wrap" aria-busy="true">
+          <table class="request-table"><colgroup><col><col><col><col><col><col></colgroup><thead><tr><th>Time (UTC)</th><th>Model</th><th>Task / session</th><th>Status</th><th>Cache / result</th><th>Latency</th></tr></thead><tbody id="requestRows"></tbody></table>
+        </div>
+        <div class="request-pagination">
+          <button id="previousRequests" type="button" disabled>Previous</button>
+          <span id="requestPage">Page 1</span>
+          <button id="nextRequests" type="button" disabled>Next</button>
         </div>
       </div>
-      <aside class="panel">
-        <h2>Prompt replay</h2>
-        <div class="form">
-          <label class="muted">Model</label><input id="model" value="gpt-4o-mini">
-          <label class="muted">Prompt</label><textarea id="prompt" placeholder="Enter a prompt..."></textarea>
-          <button id="replay">Replay prompt</button>
-          <pre id="response">Response will appear here.</pre>
-        </div>
-      </aside>
     </section>
   </main>
   <script>
-    const configuredModel = document.body.dataset.defaultModel;
     const localOwnerDashboard = document.body.dataset.localOwner === 'true';
-    let recentRequests = [];
-    if (configuredModel) document.querySelector('#model').value = configuredModel;
+    let requestPageData = {requests: [], has_more: false, next_cursor: 0};
+    let requestCursorStack = [null];
+    let requestPageIndex = 0;
+    let requestLoadVersion = 0;
+    let requestSearchTimer;
     async function apiFetch(url, options={}) {
       const headers = new Headers(options.headers || {});
       const localDashboardAPI = localOwnerDashboard && url.startsWith('/api/');
@@ -117,14 +140,10 @@
     async function refresh() {
       const statsResponse = await apiFetch('/api/stats');
       if (!statsResponse.ok) return;
-      const [stats, requestsResponse, sessionResponse] = await Promise.all([
+      const [stats, sessionResponse] = await Promise.all([
         statsResponse.json(),
-        apiFetch('/api/requests'),
         apiFetch('/api/session')
       ]);
-      if (!requestsResponse.ok) return;
-      recentRequests = await requestsResponse.json();
-      renderRequests();
       const session = sessionResponse.ok ? await sessionResponse.json() : null;
       document.querySelector('#requests').textContent = stats.request_count;
       document.querySelector('#spend').textContent = '$' + stats.estimated_spend_usd.toFixed(6);
@@ -147,13 +166,70 @@
           session.loop_breaker_events + ' loop breaks - ' + session.blocked_requests + ' blocked';
       }
     }
-    function renderRequests() {
-      const query = document.querySelector('#requestSearch').value.trim().toLowerCase();
-      const filtered = recentRequests.filter(r => [
-        r.session_id, r.model, r.status_code, r.cache_status
-      ].some(value => String(value ?? '').toLowerCase().includes(query)));
-      document.querySelector('#requestRows').innerHTML = filtered.map(r =>
-        '<tr><td>'+new Date(r.created_at).toLocaleTimeString()+'</td><td title="'+escapeAttribute(r.model)+'">'+escapeHtml(r.model)+'</td><td title="'+escapeAttribute(r.session_id)+'">'+escapeHtml(r.session_id)+'</td><td>'+r.status_code+'</td><td title="'+escapeAttribute(r.cache_status)+'"><span class="pill">'+escapeHtml(r.cache_status)+'</span></td><td>'+r.latency_ms+' ms</td></tr>'
+    function requestFiltersActive() {
+      return document.querySelector('#requestSearch').value.trim() !== '' ||
+        document.querySelector('#requestStatus').value !== '' ||
+        document.querySelector('#requestCache').value !== '';
+    }
+    function requestPageURL() {
+      const params = new URLSearchParams({limit:'25'});
+      const search = document.querySelector('#requestSearch').value.trim();
+      const status = document.querySelector('#requestStatus').value;
+      const cache = document.querySelector('#requestCache').value;
+      if (search) params.set('q', search);
+      if (status) params.set('status', status);
+      if (cache) params.set('cache_status', cache);
+      if (requestCursorStack[requestPageIndex]) {
+        params.set('cursor', requestCursorStack[requestPageIndex]);
+      }
+      return '/api/requests?' + params.toString();
+    }
+    async function loadRequestPage(reset=false, showLoading=true) {
+      if (reset) {
+        requestCursorStack = [null];
+        requestPageIndex = 0;
+      }
+      const version = ++requestLoadVersion;
+      const state = document.querySelector('#requestState');
+      const tableWrap = document.querySelector('#requestTableWrap');
+      if (showLoading) {
+        state.hidden = false;
+        state.textContent = 'Loading requests...';
+      }
+      tableWrap.setAttribute('aria-busy', 'true');
+      document.querySelector('#previousRequests').disabled = true;
+      document.querySelector('#nextRequests').disabled = true;
+      try {
+        const response = await apiFetch(requestPageURL());
+        if (!response.ok) throw new Error('request history returned HTTP ' + response.status);
+        const page = await response.json();
+        if (version !== requestLoadVersion) return;
+        if (!Array.isArray(page.requests) || typeof page.has_more !== 'boolean') {
+          throw new Error('request history response has an invalid shape');
+        }
+        requestPageData = page;
+        renderRequests(page.requests);
+        document.querySelector('#requestPage').textContent = 'Page ' + (requestPageIndex + 1);
+        document.querySelector('#previousRequests').disabled = requestPageIndex === 0;
+        document.querySelector('#nextRequests').disabled = !page.has_more;
+        if (page.requests.length === 0) {
+          state.textContent = requestFiltersActive() ?
+            'No requests match these filters.' : 'No requests yet.';
+        } else {
+          state.hidden = true;
+        }
+      } catch (error) {
+        if (version !== requestLoadVersion) return;
+        console.error('Could not load request history:', error);
+        state.hidden = false;
+        state.textContent = 'Could not load request history. Check your connection and try again.';
+      } finally {
+        if (version === requestLoadVersion) tableWrap.setAttribute('aria-busy', 'false');
+      }
+    }
+    function renderRequests(records) {
+      document.querySelector('#requestRows').innerHTML = records.map(r =>
+        '<tr><td title="'+escapeAttribute(r.created_at)+'">'+escapeHtml(r.created_at)+'</td><td title="'+escapeAttribute(r.model)+'">'+escapeHtml(r.model)+'</td><td title="'+escapeAttribute(r.session_id)+'">'+escapeHtml(r.session_id)+'</td><td>'+r.status_code+'</td><td title="'+escapeAttribute(r.cache_status)+'"><span class="pill">'+escapeHtml(r.cache_status)+'</span></td><td>'+r.latency_ms+' ms</td></tr>'
       ).join('');
     }
     function escapeHtml(value) {
@@ -162,20 +238,39 @@
     function escapeAttribute(value) {
       return escapeHtml(value).replace(/"/g,'&quot;');
     }
-    document.querySelector('#replay').addEventListener('click', async () => {
-      const model=document.querySelector('#model').value;
-      const prompt=document.querySelector('#prompt').value;
-      const response=document.querySelector('#response');
-      response.textContent='Replay in progress...';
-      const result=await apiFetch('/v1/chat/completions',{
-        method:'POST',headers:{'Content-Type':'application/json','X-Session-ID':'dashboard-replay','X-Cache-Control':'force-refresh'},
-        body:JSON.stringify({model,messages:[{role:'user',content:prompt}],stream:false})
-      });
-      response.textContent=JSON.stringify(await result.json(),null,2);
-      refresh();
+    document.querySelector('#requestSearch').addEventListener('input', () => {
+      clearTimeout(requestSearchTimer);
+      requestSearchTimer = setTimeout(() => loadRequestPage(true), 250);
     });
-    document.querySelector('#requestSearch').addEventListener('input', renderRequests);
-    refresh(); setInterval(refresh,3000);
+    ['#requestStatus','#requestCache'].forEach(selector => {
+      document.querySelector(selector).addEventListener('change', () => loadRequestPage(true));
+    });
+    document.querySelector('#clearRequestFilters').addEventListener('click', () => {
+      document.querySelector('#requestSearch').value = '';
+      document.querySelector('#requestStatus').value = '';
+      document.querySelector('#requestCache').value = '';
+      loadRequestPage(true);
+    });
+    document.querySelector('#previousRequests').addEventListener('click', () => {
+      if (requestPageIndex > 0) {
+        requestPageIndex--;
+        loadRequestPage();
+      }
+    });
+    document.querySelector('#nextRequests').addEventListener('click', () => {
+      if (requestPageData.has_more && requestPageData.next_cursor) {
+        requestCursorStack = requestCursorStack.slice(0, requestPageIndex + 1);
+        requestCursorStack.push(String(requestPageData.next_cursor));
+        requestPageIndex++;
+        loadRequestPage();
+      }
+    });
+    refresh();
+    loadRequestPage();
+    setInterval(() => {
+      refresh();
+      loadRequestPage(false, false);
+    }, 3000);
   </script>
 </body>
 </html>

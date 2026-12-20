@@ -107,9 +107,17 @@ func TestTaskSessionCredentialPinsBudgetAndScopesDashboardData(t *testing.T) {
 	request.Header.Set("Authorization", "Bearer "+key)
 	response = httptest.NewRecorder()
 	routes.ServeHTTP(response, request)
-	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "other-task") ||
-		!strings.Contains(response.Body.String(), "task-one") {
-		t.Fatalf("request list was not scoped to the task key: status=%d body=%s", response.Code, response.Body.String())
+	var requestPage store.RequestPage
+	if err := json.Unmarshal(response.Body.Bytes(), &requestPage); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || len(requestPage.Requests) != 2 {
+		t.Fatalf("unexpected task-scoped request page: status=%d page=%+v", response.Code, requestPage)
+	}
+	for _, record := range requestPage.Requests {
+		if record.SessionID != "task-one" {
+			t.Fatalf("task key received request from another session: %+v", record)
+		}
 	}
 
 	if found, err := s.EndTaskSession(ctx, "task-one"); err != nil || !found {
@@ -164,13 +172,13 @@ func TestUnpricedTaskSessionRequestAppearsInScopedReceipt(t *testing.T) {
 	request.Header.Set("Authorization", "Bearer "+key)
 	response = httptest.NewRecorder()
 	routes.ServeHTTP(response, request)
-	var records []store.RequestRecord
-	if err := json.Unmarshal(response.Body.Bytes(), &records); err != nil {
+	var requestPage store.RequestPage
+	if err := json.Unmarshal(response.Body.Bytes(), &requestPage); err != nil {
 		t.Fatal(err)
 	}
-	if response.Code != http.StatusOK || len(records) != 1 ||
-		records[0].StatusCode != http.StatusUnprocessableEntity ||
-		records[0].CacheStatus != "BLOCKED_BUDGET_UNPRICED" {
-		t.Fatalf("unexpected unpriced request rows: status=%d records=%+v", response.Code, records)
+	if response.Code != http.StatusOK || len(requestPage.Requests) != 1 ||
+		requestPage.Requests[0].StatusCode != http.StatusUnprocessableEntity ||
+		requestPage.Requests[0].CacheStatus != "BLOCKED_BUDGET_UNPRICED" {
+		t.Fatalf("unexpected unpriced request rows: status=%d page=%+v", response.Code, requestPage)
 	}
 }
