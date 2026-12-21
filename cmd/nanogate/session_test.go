@@ -31,6 +31,9 @@ func TestSessionCLIStartReportAndEnd(t *testing.T) {
 			"-base-url", "http://127.0.0.1:8123/v1",
 		})
 	})
+	if strings.Contains(startOutput, "\x1b[") {
+		t.Fatal("session start emitted ANSI colors when stdout was redirected")
+	}
 	idMatch := regexp.MustCompile(`ID: (task-[a-f0-9]+)`).FindStringSubmatch(startOutput)
 	keyMatch := regexp.MustCompile(`NanoGate API key .*: (ng-[a-f0-9]+)`).FindStringSubmatch(startOutput)
 	if len(idMatch) != 2 || len(keyMatch) != 2 {

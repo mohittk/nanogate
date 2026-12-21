@@ -46,6 +46,8 @@ nanogate setup
 
 Setup asks for your OpenAI-compatible upstream URL and model ID, pricing currency, and provider API key. No provider is preselected. The provider key is entered invisibly and stored in the macOS Keychain; the generated configuration contains only a Keychain reference. Setup also creates a NanoGate client key and prints it once. Save that key; clients use it to authenticate to NanoGate. The wizard offers known model prices and supports entering prices in USD or INR.
 
+CLI headings are bold yellow, labels are bold cyan, and success messages are green when output is an interactive terminal. Guidance is yellow and security warnings are red. Color is disabled when output is redirected, when `TERM=dumb`, or when `NO_COLOR` is set.
+
 Start NanoGate:
 
 ```bash
