@@ -317,13 +317,13 @@ func replay(args []string) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Printf("status: %d\n", response.StatusCode)
+	fmt.Printf("%s: %s\n", cliLabel("status"), cliHTTPStatus(response.StatusCode))
 	fmt.Println(string(result))
 }
 
 func printUsage() {
-	fmt.Println("NanoGate")
-	fmt.Println("Usage:")
+	fmt.Println(cliHeader("NanoGate"))
+	fmt.Println(cliHeader("Usage:"))
 	fmt.Println("  nanogate setup [-config path] [-force]")
 	fmt.Println("  nanogate start [-config path] [-address :8080]")
 	fmt.Println("  nanogate version")

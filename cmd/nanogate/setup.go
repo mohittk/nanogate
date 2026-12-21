@@ -134,9 +134,9 @@ func setup(args []string) {
 		}
 	}
 
-	fmt.Printf("Configuration saved to %s\n", path)
+	fmt.Printf("%s %s\n", cliSuccess("Configuration saved to"), path)
 	fmt.Println("The provider API key is stored in your system keychain, not in the configuration file.")
-	fmt.Printf("NanoGate client API key (copy now; only its hash is stored): %s\n", clientKey)
+	fmt.Printf("%s: %s\n", cliLabel("NanoGate client API key (copy now; only its hash is stored)"), clientKey)
 	fmt.Println("Use this key in your client as its API key; NanoGate receives it as a Bearer token.")
 	fmt.Printf("Run `%s` to launch NanoGate and open the dashboard.\n", commandForBuild("start", version))
 }

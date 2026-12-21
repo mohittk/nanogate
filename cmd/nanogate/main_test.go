@@ -25,6 +25,13 @@ func TestIsLoopbackAddress(t *testing.T) {
 	}
 }
 
+func TestTerminalColorHonorsNoColor(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+	if got := cliSuccess("ready"); got != "ready" {
+		t.Fatalf("colored output with NO_COLOR set = %q, want plain text", got)
+	}
+}
+
 func TestKeygenStoresOnlyHashInConfiguredDataDir(t *testing.T) {
 	tempDir := t.TempDir()
 	dataDir := filepath.Join(tempDir, "data")

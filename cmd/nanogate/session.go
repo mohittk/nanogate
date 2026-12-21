@@ -107,18 +107,20 @@ func startSession(args []string) {
 		log.Fatal(err)
 	}
 
-	fmt.Println("Task session created")
-	fmt.Printf("ID: %s\n", sessionID)
-	fmt.Printf("Name: %s\n", strings.TrimSpace(*name))
-	fmt.Printf("Budget cap: $%.6f USD\n", *budgetUSD)
-	fmt.Printf("Data directory: %s\n", resolvedDataDir)
-	fmt.Printf("API base URL: %s\n", endpoint)
-	fmt.Printf("NanoGate API key (copy now; it is not stored in plain text): %s\n", apiKey)
-	fmt.Println("Use this key as your client's API key; it is sent as a Bearer token and is scoped to this task.")
-	fmt.Println("Configure your OpenAI-compatible agent to use this URL and key.")
-	fmt.Printf("Receipt: nanogate session report %s (use the same -data-dir or -config if customized)\n", sessionID)
-	fmt.Printf("Revoke key: nanogate session end %s (use the same -data-dir or -config if customized)\n", sessionID)
-	fmt.Println("The receipt contains usage and policy metadata, not prompt or response text.")
+	fmt.Println(cliSuccess("Task session created"))
+	fmt.Printf("%s: %s\n", cliLabel("ID"), sessionID)
+	fmt.Printf("%s: %s\n", cliLabel("Name"), strings.TrimSpace(*name))
+	fmt.Printf("%s: $%.6f USD\n", cliLabel("Budget cap"), *budgetUSD)
+	fmt.Printf("%s: %s\n", cliLabel("Data directory"), resolvedDataDir)
+	fmt.Printf("%s: %s\n", cliLabel("API base URL"), endpoint)
+	fmt.Printf("%s: %s\n", cliWarning("NanoGate API key (copy now; it is not stored in plain text)"), apiKey)
+	fmt.Println(cliInstruction("Use this key as your client's API key; it is sent as a Bearer token and is scoped to this task."))
+	fmt.Println(cliInstruction("Configure your OpenAI-compatible agent to use this URL and key."))
+	fmt.Printf("%s: nanogate session report %s (use the same -data-dir or -config if customized)\n",
+		cliInstruction("Receipt"), sessionID)
+	fmt.Printf("%s: nanogate session end %s (use the same -data-dir or -config if customized)\n",
+		cliWarning("Revoke key"), sessionID)
+	fmt.Println(cliInstruction("The receipt contains usage and policy metadata, not prompt or response text."))
 }
 
 func reportSession(args []string) {
@@ -147,27 +149,27 @@ func reportSession(args []string) {
 		fmt.Println(string(encoded))
 		return
 	}
-	fmt.Printf("Task session receipt\n")
-	fmt.Printf("Name: %s\n", report.Name)
-	fmt.Printf("ID: %s\n", report.SessionID)
-	fmt.Printf("Status: %s\n", report.Status)
-	fmt.Printf("Budget cap: $%.6f USD\n", report.BudgetUSD)
-	fmt.Printf("Estimated spend: $%.6f USD\n", report.SpendUSD)
-	fmt.Printf("Remaining budget: $%.6f USD\n", report.RemainingUSD)
-	fmt.Printf("Requests: %d\n", report.RequestCount)
-	fmt.Printf("Cache hits: %d\n", report.CacheHits)
-	fmt.Printf("Loop-breaker events: %d\n", report.LoopBreakerEvents)
-	fmt.Printf("Blocked requests: %d\n", report.BlockedRequests)
-	fmt.Printf("Unpriced requests: %d\n", report.UnpricedRequests)
-	fmt.Printf("Provider-reported tokens: input %d, output %d\n",
+	fmt.Println(cliHeader("Task session receipt"))
+	fmt.Printf("%s: %s\n", cliLabel("Name"), report.Name)
+	fmt.Printf("%s: %s\n", cliLabel("ID"), report.SessionID)
+	fmt.Printf("%s: %s\n", cliLabel("Status"), cliStatus(report.Status))
+	fmt.Printf("%s: $%.6f USD\n", cliLabel("Budget cap"), report.BudgetUSD)
+	fmt.Printf("%s: $%.6f USD\n", cliLabel("Estimated spend"), report.SpendUSD)
+	fmt.Printf("%s: $%.6f USD\n", cliLabel("Remaining budget"), report.RemainingUSD)
+	fmt.Printf("%s: %d\n", cliLabel("Requests"), report.RequestCount)
+	fmt.Printf("%s: %d\n", cliLabel("Cache hits"), report.CacheHits)
+	fmt.Printf("%s: %d\n", cliLabel("Loop-breaker events"), report.LoopBreakerEvents)
+	fmt.Printf("%s: %d\n", cliLabel("Blocked requests"), report.BlockedRequests)
+	fmt.Printf("%s: %d\n", cliLabel("Unpriced requests"), report.UnpricedRequests)
+	fmt.Printf("%s: input %d, output %d\n", cliLabel("Provider-reported tokens"),
 		report.ProviderInputTokens, report.ProviderOutputTokens)
-	fmt.Printf("Estimated tokens: input %d, output %d\n",
+	fmt.Printf("%s: input %d, output %d\n", cliLabel("Estimated tokens"),
 		report.EstimatedInputTokens, report.EstimatedOutputTokens)
-	fmt.Printf("Started: %s\n", report.CreatedAt.Format("2006-01-02 15:04:05 MST"))
+	fmt.Printf("%s: %s\n", cliLabel("Started"), report.CreatedAt.Format("2006-01-02 15:04:05 MST"))
 	if report.EndedAt != nil {
-		fmt.Printf("Ended: %s\n", report.EndedAt.Format("2006-01-02 15:04:05 MST"))
+		fmt.Printf("%s: %s\n", cliLabel("Ended"), report.EndedAt.Format("2006-01-02 15:04:05 MST"))
 	}
-	fmt.Println("Spend is NanoGate's estimate, not a provider invoice.")
+	fmt.Println(cliInstruction("Spend is NanoGate's estimate, not a provider invoice."))
 }
 
 func endSession(args []string) {
@@ -187,7 +189,7 @@ func endSession(args []string) {
 	if !found {
 		log.Fatalf("task session %q was not found", fs.Arg(0))
 	}
-	fmt.Printf("Task session key revoked: %s\n", fs.Arg(0))
+	fmt.Printf("%s: %s\n", cliSuccess("Task session key revoked"), fs.Arg(0))
 }
 
 func openSessionStore(dataDir, configPath string) *store.Store {
@@ -225,7 +227,7 @@ func loadSessionConfig(configPath string) (config.Config, error) {
 }
 
 func printSessionUsage() {
-	fmt.Println("Usage:")
+	fmt.Println(cliHeader("Usage:"))
 	fmt.Println("  nanogate session start -name \"task name\" -budget-usd 0.50 [-config path] [-data-dir path]")
 	fmt.Println("  nanogate session report [-json] [-config path] [-data-dir path] <session-id>")
 	fmt.Println("  nanogate session end [-config path] [-data-dir path] <session-id>")
