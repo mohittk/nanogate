@@ -4,6 +4,8 @@
   <p><strong>Per-task budget and loop guardrails for coding agents—running locally, without another gateway stack. Keep AI agents on budget. Catch runaway loops before they run up your model bill.</strong></p>
 </div>
 
+[Visit the NanoGate website](https://mohittk.github.io/nanogate/) · [Get started](https://mohittk.github.io/nanogate/#get-started)
+
 ![NanoGate sits between an AI agent and its model provider, applying local budget, loop, privacy, and cache guardrails.](docs/assets/nanogate-social-preview.png)
 
 NanoGate is a local-first, OpenAI-compatible gateway for developers running coding agents and other LLM-powered tools. Point an existing client at NanoGate and it forwards requests to your provider while applying configurable spend and behavior guardrails on your machine.
@@ -36,6 +38,29 @@ The tap is public, so no GitHub login or API token is needed. Homebrew 7 asks yo
 
 The macOS release archives are unsigned and may be blocked by Gatekeeper; use the Homebrew Formula on macOS.
 
+## Install on Linux or Windows
+
+Linux and Windows archives are available on [GitHub Releases](https://github.com/mohittk/nanogate/releases), for x86-64 (`amd64`) and ARM64 (`arm64`). CI runs tests on Linux and cross-builds both platforms; the complete setup and usage flow has not yet been verified on Linux or Windows.
+
+The instructions below require a release that includes setup-generated NanoGate client keys. Older releases, including v0.1.4, work differently.
+
+**Linux:** Download the matching `linux_amd64` or `linux_arm64` `.tar.gz` archive, extract it, and open a terminal in the extracted folder:
+
+```bash
+chmod +x ./nanogate
+./nanogate version
+```
+
+Setup requires an unlocked Secret Service keyring and a D-Bus user session, such as GNOME Keyring. Headless systems may need additional keyring setup. In the following examples, use `./nanogate` instead of `nanogate` and open each terminal in the extracted folder, unless the binary is on your `PATH`.
+
+**Windows:** Download the matching `windows_amd64` or `windows_arm64` `.zip` archive, extract it, and open PowerShell in the extracted folder:
+
+```powershell
+.\nanogate.exe version
+```
+
+In the following examples, use `.\nanogate.exe` instead of `nanogate` and open each PowerShell window in the extracted folder, unless the binary is on your `PATH`. Windows uses Credential Manager for the provider key.
+
 ## First run
 
 Run the guided setup:
@@ -44,7 +69,7 @@ Run the guided setup:
 nanogate setup
 ```
 
-Setup asks for your OpenAI-compatible upstream URL and model ID, pricing currency, and provider API key. No provider is preselected. The provider key is entered invisibly and stored in the macOS Keychain; the generated configuration contains only a Keychain reference. Setup also creates a NanoGate client key and prints it once. Save that key; clients use it to authenticate to NanoGate. The wizard offers known model prices and supports entering prices in USD or INR.
+Setup asks for your OpenAI-compatible upstream URL and model ID, pricing currency, and provider API key. No provider is preselected. The provider key is entered invisibly and stored in the system keychain; the generated configuration contains only a keychain reference. Setup also creates a NanoGate client key and prints it once. Save that key; clients use it to authenticate to NanoGate. The wizard offers known model prices and supports entering prices in USD or INR.
 
 CLI headings are bold yellow, labels are bold cyan, and success messages are green when output is an interactive terminal. Guidance is yellow and security warnings are red. Color is disabled when output is redirected, when `TERM=dumb`, or when `NO_COLOR` is set.
 
@@ -54,7 +79,7 @@ Start NanoGate:
 nanogate start
 ```
 
-This starts the proxy in the foreground and opens `http://127.0.0.1:8080/ui` in your browser. Leave the terminal open while using NanoGate; press Ctrl-C to stop it. You do not need to install Go or run Go commands yourself; Homebrew handles the build dependency.
+This starts the proxy in the foreground and tries to open `http://127.0.0.1:8080/ui` in your browser. If it does not open automatically, visit that address on the same machine. Leave the terminal open while using NanoGate; press Ctrl-C to stop it. On macOS, you do not need to install Go or run Go commands yourself; Homebrew handles the build dependency.
 
 ## Send a request
 
@@ -285,3 +310,5 @@ go build ./cmd/nanogate
 ```
 
 GitHub Actions runs tests and cross-builds macOS, Linux, and Windows binaries. Pushing a version tag produces release archives and checksums, then opens a pull request to update the Homebrew Formula's source URL and SHA-256. Review and merge that pull request to publish the release through Homebrew.
+
+The static website lives in `docs/`. To publish it, set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. The website workflow deploys changes pushed to `main` and can also be run manually. Release the matching NanoGate version before directing Homebrew users to instructions for newly added features.

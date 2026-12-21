@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1210">
+  <meta name="description" content="NanoGate is a local-first gateway that helps keep coding agents on budget and out of runaway loops.">
+  <title>NanoGate — a little more control for your AI agents</title>
+  <link rel="icon" href="assets/nanogate-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/site.css">
+  <script src="assets/site.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="#top" aria-label="NanoGate home">
+        <img src="assets/nanogate-mark.svg" width="36" height="36" alt="">
+        <span>NanoGate<span class="brand-dot">.</span></span>
+      </a>
+      <nav aria-label="Main navigation">
+        <a href="#why">Why NanoGate</a>
+        <a href="#how">How it works</a>
+        <a href="#dashboard">Dashboard</a>
+        <a href="#get-started">Get started</a>
+      </nav>
+      <a class="nav-github" href="https://github.com/mohittk/nanogate">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.56.1.76-.24.76-.54v-1.89c-3.09.67-3.74-1.31-3.74-1.31-.5-1.28-1.23-1.62-1.23-1.62-1.01-.69.08-.68.08-.68 1.12.08 1.7 1.15 1.7 1.15.99 1.7 2.6 1.21 3.23.93.1-.72.39-1.21.7-1.49-2.46-.28-5.06-1.23-5.06-5.48 0-1.21.43-2.2 1.14-2.97-.11-.28-.49-1.41.11-2.94 0 0 .93-.3 3.05 1.13a10.58 10.58 0 0 1 5.55 0c2.12-1.43 3.05-1.13 3.05-1.13.6 1.53.22 2.66.11 2.94.71.77 1.14 1.76 1.14 2.97 0 4.26-2.6 5.19-5.08 5.47.4.35.75 1.02.75 2.05v3.02c0 .3.2.65.77.54A11.1 11.1 0 0 0 12 .9Z"/></svg>
+        <span>GitHub</span><span aria-hidden="true">↗</span>
+      </a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="live-dot"></span> LOCAL-FIRST <span class="eyebrow-separator">/</span> OPEN SOURCE</div>
+          <h1>Give your agents<br><em>room to run.</em><br>Not to run away.</h1>
+          <p class="hero-description">A small, local gateway for AI agents. Set task budgets, catch loops, and see what’s happening—without adding another hosted service.</p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="#get-started">Get started <span aria-hidden="true">↗</span></a>
+            <a class="button button-secondary" href="https://github.com/mohittk/nanogate">Explore on GitHub <span aria-hidden="true">↗</span></a>
+          </div>
+          <p class="hero-footnote"><span class="tiny-spark">✳</span> Built for your existing OpenAI-compatible tools</p>
+        </div>
+
+        <div class="hero-visual" aria-label="Illustration of a NanoGate task receipt">
+          <div class="visual-orbit orbit-one"></div>
+          <div class="visual-orbit orbit-two"></div>
+          <div class="visual-glow"></div>
+          <div class="floating-label label-top"><span class="live-dot"></span> LOCAL BY DESIGN</div>
+          <div class="terminal">
+            <div class="terminal-bar">
+              <div class="window-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+              <span>nanogate — task receipt</span>
+              <span class="terminal-menu" aria-hidden="true">···</span>
+            </div>
+            <div class="terminal-body">
+              <div class="terminal-command"><span>$</span> nanogate session report task-…</div>
+              <div class="terminal-heading">Task session receipt <span>↗</span></div>
+              <div class="receipt-row"><span>Task</span><strong>Fix login flow</strong></div>
+              <div class="receipt-row"><span>Status</span><strong class="status-active"><i></i> active</strong></div>
+              <div class="receipt-row"><span>Budget cap</span><strong>$0.50</strong></div>
+              <div class="receipt-row"><span>Estimated spend</span><strong>$0.12</strong></div>
+              <div class="budget-meter" aria-hidden="true"><span></span></div>
+              <div class="terminal-bottom"><span>REMAINING BUDGET</span><strong>$0.38</strong></div>
+            </div>
+          </div>
+          <div class="floating-label label-bottom"><span class="guard-icon">✳</span><span>Guardrails on.<br><strong>Keep building.</strong></span></div>
+          <p class="visual-caption">ILLUSTRATIVE EXAMPLE · SPEND IS AN ESTIMATE</p>
+        </div>
+      </div>
+      <div class="container hero-bottom">
+        <span><span class="hero-bottom-icon">⌁</span> Your agent</span><span class="flow-line"></span>
+        <span class="flow-active"><img src="assets/nanogate-mark.svg" alt="" width="24" height="24"> NanoGate</span><span class="flow-line"></span>
+        <span><span class="hero-bottom-icon">◇</span> Your model provider</span>
+        <a href="#how">See how it works <span aria-hidden="true">↘</span></a>
+      </div>
+    </section>
+
+    <section class="section benefits" id="why">
+      <div class="container">
+        <div class="section-heading">
+          <div>
+            <div class="section-kicker"><span>01</span> THE IDEA</div>
+            <h2>Less babysitting.<br><em>More building.</em></h2>
+          </div>
+          <p>Agents move fast. NanoGate sits in the request path, helping you keep an eye on the things that matter while you get on with your work.</p>
+        </div>
+        <div class="feature-grid">
+          <article class="feature-card">
+            <div class="feature-icon icon-mint" aria-hidden="true">↗</div>
+            <span class="card-number">01 / BUDGETS</span>
+            <h3>A budget for every task.</h3>
+            <p>Give each task its own key and spending cap. NanoGate tracks estimated spend against your configured model pricing.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon icon-yellow" aria-hidden="true">↻</div>
+            <span class="card-number">02 / LOOPS</span>
+            <h3>Catch the repeat button.</h3>
+            <p>A loop breaker can temporarily stop repeated similar prompts before a stuck agent keeps making calls.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon icon-blue" aria-hidden="true">◈</div>
+            <span class="card-number">03 / VISIBILITY</span>
+            <h3>Know what happened.</h3>
+            <p>Check a task receipt or open the local dashboard for request history, estimated spend, cache hits, and loop events.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon icon-lilac" aria-hidden="true">✳</div>
+            <span class="card-number">04 / PRIVACY</span>
+            <h3>Keep control close.</h3>
+            <p>Run locally, optionally redact supported sensitive patterns, and cache eligible responses on your machine.</p>
+          </article>
+        </div>
+        <p class="section-note"><span>THE FINE PRINT</span> Spend is an estimate, not a billing guarantee. Budget caps need accurate model pricing. The local cache can store request and response data when enabled.</p>
+      </div>
+    </section>
+
+    <section class="section how" id="how">
+      <div class="container how-grid">
+        <div class="how-copy">
+          <div class="section-kicker"><span>02</span> THE FLOW</div>
+          <h2>Fits between you<br><em>and your model.</em></h2>
+          <p>NanoGate is not another model provider. It’s a local checkpoint between your existing agent and the provider you already use.</p>
+          <a class="text-link" href="#get-started">See the setup <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="flow-card">
+          <div class="flow-card-top"><span>THE REQUEST PATH</span><span>01 → 02 → 03</span></div>
+          <div class="flow-step"><div class="flow-number">01</div><div><h3>Your agent</h3><p>Uses NanoGate’s local URL and a NanoGate client key.</p></div><span class="flow-arrow" aria-hidden="true">↘</span></div>
+          <div class="flow-step flow-step-active"><div class="flow-number">02</div><div><h3>NanoGate <span class="inline-badge">ON YOUR MACHINE</span></h3><p>Checks the key and applies configured guardrails.</p></div><span class="flow-arrow" aria-hidden="true">↘</span></div>
+          <div class="flow-step"><div class="flow-number">03</div><div><h3>Your model provider</h3><p>Receives the forwarded request using your provider key.</p></div><span class="flow-arrow" aria-hidden="true">↗</span></div>
+          <div class="flow-card-footer"><span class="live-dot"></span> Your provider still handles model responses and billing.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section dashboard-showcase" id="dashboard">
+      <div class="container">
+        <div class="section-heading">
+          <div>
+            <div class="section-kicker"><span>03</span> THE DASHBOARD</div>
+            <h2>See the whole<br><em>picture.</em></h2>
+          </div>
+          <p>From budget estimates to recent requests, your local dashboard puts task activity in one place. Here’s a peek at what you’ll see.</p>
+        </div>
+        <figure class="dashboard-preview">
+          <div class="dashboard-preview-bar">
+            <span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span>127.0.0.1:8080/ui</span>
+            <span class="dashboard-sample-label">SAMPLE DATA</span>
+          </div>
+          <div class="dashboard-demo">
+            <div class="dashboard-demo-header">
+              <div><img src="assets/nanogate-mark.svg" width="28" height="28" alt=""><strong>NanoGate</strong></div>
+              <span>Local AI gateway - budgets, loops, privacy</span>
+            </div>
+            <div class="dashboard-demo-content">
+              <div class="dashboard-metrics">
+                <div><span>Requests</span><strong>3</strong></div>
+                <div><span>Known provider spend estimate</span><strong>$0.120000</strong></div>
+                <div><span>Cache hits</span><strong>1</strong></div>
+                <div><span>Loop breakers</span><strong class="dashboard-danger">1</strong></div>
+                <div><span>Unpriced requests</span><strong>0</strong></div>
+              </div>
+              <div class="dashboard-panel dashboard-session">
+                <h3>Task session meter</h3>
+                <p><strong>Fix login flow</strong> <span class="dashboard-pill">active</span></p>
+                <p class="dashboard-muted">$0.120000 estimated of $0.500000 USD; $0.380000 remaining</p>
+                <progress value="24" max="100" aria-label="Example task budget: 24 percent spent">24%</progress>
+                <p class="dashboard-muted">3 requests - 1 cache hit - 1 loop break - 1 blocked</p>
+              </div>
+              <div class="dashboard-panel">
+                <h3 class="dashboard-panel-heading">Request history</h3>
+                <div class="dashboard-table-wrap" tabindex="0" role="region" aria-label="Example request history">
+                  <table>
+                    <thead><tr><th>Time (UTC)</th><th>Model</th><th>Task / session</th><th>Status</th><th>Cache / result</th><th>Latency</th></tr></thead>
+                    <tbody>
+                      <tr><td>2026-04-15 10:42:18</td><td>gpt-4o-mini</td><td>task-example</td><td>429</td><td><span class="dashboard-pill">BLOCKED_LOOP</span></td><td>2 ms</td></tr>
+                      <tr><td>2026-04-15 10:41:55</td><td>gpt-4o-mini</td><td>task-example</td><td>200</td><td><span class="dashboard-pill">HIT</span></td><td>12 ms</td></tr>
+                      <tr><td>2026-04-15 10:41:10</td><td>gpt-4o-mini</td><td>task-example</td><td>200</td><td><span class="dashboard-pill">MISS</span></td><td>842 ms</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+          <figcaption>Static preview with fictional data. The real dashboard includes search, filters, and pagination; the task meter appears for task-scoped sessions.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section get-started" id="get-started">
+      <div class="container">
+        <div class="section-heading getting-heading">
+          <div>
+            <div class="section-kicker"><span>04</span> GET STARTED</div>
+            <h2>From zero to<br><em>guardrails.</em></h2>
+          </div>
+          <p>Get started on macOS, Linux, or Windows. You’ll need an API key from your OpenAI-compatible model provider.</p>
+        </div>
+        <p class="platform-note">This guide requires a release that includes setup-generated NanoGate client keys. Older releases, including v0.1.4, work differently. Linux and Windows binaries are cross-compiled; their full setup flow has not yet been verified here.</p>
+        <div class="platform-selector" hidden>
+          <span class="platform-selector-label">CHOOSE YOUR SYSTEM</span>
+          <div class="platform-buttons" role="group" aria-label="Choose your operating system">
+            <button type="button" data-select-platform="macos" aria-pressed="false">macOS</button>
+            <button type="button" data-select-platform="linux" aria-pressed="false">Linux</button>
+            <button type="button" data-select-platform="windows" aria-pressed="false">Windows</button>
+          </div>
+        </div>
+        <div class="steps">
+          <article class="setup-step">
+            <div class="step-index">01 <span>INSTALL</span></div>
+            <div class="step-details">
+              <h3>Bring NanoGate home.</h3>
+              <div data-platform="macos">
+                <h4>macOS · Homebrew</h4>
+                <p>Review and trust the public Homebrew tap, then install NanoGate. Run each command in order and complete any prompts before moving on.</p>
+                <pre><code>brew tap mohittk/nanogate https://github.com/mohittk/nanogate.git</code></pre>
+                <pre><code>brew trust mohittk/nanogate</code></pre>
+                <pre><code>brew install nanogate</code></pre>
+              </div>
+              <div data-platform="linux">
+                <h4>Linux · release archive</h4>
+                <p>Download the <code>linux_amd64</code> (x86-64) or <code>linux_arm64</code> archive from <a class="inline-link" href="https://github.com/mohittk/nanogate/releases">GitHub Releases</a>, extract it, and open a terminal in the extracted folder:</p>
+                <pre><code>chmod +x ./nanogate
+./nanogate version</code></pre>
+                <p>Setup needs an unlocked Secret Service keyring and a D-Bus user session (for example, GNOME Keyring). Headless systems may need extra keyring setup.</p>
+                <p class="step-tip"><span>IMPORTANT</span> Run the commands below from the extracted folder in each terminal, unless you add the binary to your PATH.</p>
+              </div>
+              <div data-platform="windows">
+                <h4>Windows · release archive</h4>
+                <p>Download the <code>windows_amd64</code> (x86-64) or <code>windows_arm64</code> ZIP from <a class="inline-link" href="https://github.com/mohittk/nanogate/releases">GitHub Releases</a>. Extract it, open PowerShell in the extracted folder, and run:</p>
+                <pre><code>.\nanogate.exe version</code></pre>
+                <p class="step-tip"><span>IMPORTANT</span> Run the commands below from the extracted folder in each PowerShell window, unless you add the binary to your PATH.</p>
+              </div>
+            </div>
+          </article>
+          <article class="setup-step">
+            <div class="step-index">02 <span>CONFIGURE</span></div>
+            <div class="step-details">
+              <h3>Connect your provider.</h3>
+              <p>The setup wizard asks for your provider URL, model, pricing, and provider API key. It also creates a NanoGate client key—save it when it’s shown.</p>
+              <div class="platform-command" data-platform="macos"><span>macOS</span><pre><code>nanogate setup</code></pre></div>
+              <div class="platform-command" data-platform="linux"><span>Linux</span><pre><code>./nanogate setup</code></pre></div>
+              <div class="platform-command" data-platform="windows"><span>Windows · PowerShell</span><pre><code>.\nanogate.exe setup</code></pre></div>
+              <p>When setup finishes, start NanoGate:</p>
+              <div class="platform-command" data-platform="macos"><span>macOS</span><pre><code>nanogate start</code></pre></div>
+              <div class="platform-command" data-platform="linux"><span>Linux</span><pre><code>./nanogate start</code></pre></div>
+              <div class="platform-command" data-platform="windows"><span>Windows · PowerShell</span><pre><code>.\nanogate.exe start</code></pre></div>
+              <p class="step-tip"><span>TIP</span> Leave NanoGate running. It tries to open the dashboard; if it doesn’t, visit <a class="inline-link" href="http://127.0.0.1:8080/ui">http://127.0.0.1:8080/ui</a> on the same machine.</p>
+            </div>
+          </article>
+          <article class="setup-step">
+            <div class="step-index">03 <span>CREATE A TASK</span></div>
+            <div class="step-details">
+              <h3>Give your agent a budget.</h3>
+              <p>In another terminal, create a task session. Set your agent’s API base URL and API key to the values printed by this command.</p>
+              <div class="platform-command" data-platform="macos"><span>macOS</span><pre><code>nanogate session start -name "Fix login flow" -budget-usd 0.50</code></pre></div>
+              <div class="platform-command" data-platform="linux"><span>Linux</span><pre><code>./nanogate session start -name "Fix login flow" -budget-usd 0.50</code></pre></div>
+              <div class="platform-command" data-platform="windows"><span>Windows · PowerShell</span><pre><code>.\nanogate.exe session start -name "Fix login flow" -budget-usd 0.50</code></pre></div>
+              <p class="step-tip"><span>REMEMBER</span> Each request to NanoGate needs its client key as a Bearer token. The task key carries its budget; no session header is needed.</p>
+            </div>
+          </article>
+          <article class="setup-step">
+            <div class="step-index">04 <span>REVIEW</span></div>
+            <div class="step-details">
+              <h3>See the receipt. Wrap it up.</h3>
+              <p>Replace <code>YOUR_SESSION_ID</code> with the session ID printed above to review usage and revoke the task key when you’re done. Your general setup key remains valid.</p>
+              <div class="platform-command" data-platform="macos"><span>macOS</span><pre><code>nanogate session report YOUR_SESSION_ID</code></pre><pre><code>nanogate session end YOUR_SESSION_ID</code></pre></div>
+              <div class="platform-command" data-platform="linux"><span>Linux</span><pre><code>./nanogate session report YOUR_SESSION_ID</code></pre><pre><code>./nanogate session end YOUR_SESSION_ID</code></pre></div>
+              <div class="platform-command" data-platform="windows"><span>Windows · PowerShell</span><pre><code>.\nanogate.exe session report YOUR_SESSION_ID</code></pre><pre><code>.\nanogate.exe session end YOUR_SESSION_ID</code></pre></div>
+            </div>
+          </article>
+        </div>
+        <div class="key-callout">
+          <div class="key-callout-icon" aria-hidden="true">⌁</div>
+          <div><h3>Two keys, two different jobs.</h3><p>Your <strong>provider key</strong> is used by NanoGate to talk to your model provider. Your <strong>NanoGate key</strong> is used by your agent to talk to NanoGate. Never put your provider key in the agent’s NanoGate API-key setting.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="final-cta">
+      <div class="container final-inner">
+        <div><div class="section-kicker"><span>✳</span> READY WHEN YOU ARE</div><h2>Build with a little<br><em>more peace of mind.</em></h2></div>
+        <div class="final-actions"><p>Small gateway. Useful guardrails. Your workflow, with a little more control.</p><a class="button button-primary" href="https://github.com/mohittk/nanogate#readme">Read the full docs <span aria-hidden="true">↗</span></a></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <a class="brand" href="#top"><img src="assets/nanogate-mark.svg" width="32" height="32" alt=""><span>NanoGate<span class="brand-dot">.</span></span></a>
+      <p>Small gateway. More control.</p>
+      <div><a href="https://github.com/mohittk/nanogate">GitHub ↗</a><a href="https://github.com/mohittk/nanogate#readme">Documentation ↗</a><a href="#top">Back to top ↑</a></div>
+    </div>
+  </footer>
+</body>
+</html>
