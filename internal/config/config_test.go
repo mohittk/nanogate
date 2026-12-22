@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -11,9 +12,11 @@ func TestLoadDefaultsAndPricingOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if cfg.Address != "127.0.0.1:8080" {
 		t.Fatalf("default address = %q", cfg.Address)
 	}
+
 	if cfg.ExchangeRates.INRPerUSD != 92.31 || cfg.ExchangeRates.AsOf != "2026-12-18" {
 		t.Fatalf("default exchange rate = %+v", cfg.ExchangeRates)
 	}
@@ -48,5 +51,18 @@ pricing:
 	}
 	if cfg.ExchangeRates.INRPerUSD != 100 {
 		t.Fatalf("exchange rate = %v, want 100", cfg.ExchangeRates.INRPerUSD)
+	}
+}
+
+func TestValidateUpstreamName(t *testing.T) {
+	for _, name := range []string{"default", "claude-3", "open_ai", "provider.v2"} {
+		if err := ValidateUpstreamName(name); err != nil {
+			t.Errorf("valid name %q rejected: %v", name, err)
+		}
+	}
+	for _, name := range []string{"", "-invalid", "has spaces", "api/key", strings.Repeat("a", 65)} {
+		if err := ValidateUpstreamName(name); err == nil {
+			t.Errorf("invalid name %q accepted", name)
+		}
 	}
 }

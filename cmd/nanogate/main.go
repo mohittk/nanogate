@@ -19,7 +19,6 @@ import (
 
 	"nanogate/internal/config"
 	"nanogate/internal/proxy"
-	"nanogate/internal/securestore"
 	"nanogate/internal/store"
 )
 
@@ -47,6 +46,10 @@ func main() {
 		replay(os.Args[2:])
 	case "session":
 		session(os.Args[2:])
+	case "provider":
+		provider(os.Args[2:])
+	case "reset":
+		reset(os.Args[2:])
 	default:
 		printUsage()
 		os.Exit(2)
@@ -72,29 +75,9 @@ func serve(args []string, openUI bool) {
 	if *dataDir != "" {
 		cfg.DataDir = *dataDir
 	}
-	var upstreamConfig config.Upstream
-	if len(cfg.Upstreams) > 0 {
-		upstreamConfig = cfg.Upstreams[0]
-	}
-	baseURL := *upstream
-	if baseURL == "" {
-		baseURL = upstreamConfig.BaseURL
-	}
-	if baseURL == "" {
-		baseURL = "http://127.0.0.1:8081"
-	}
-	key := *apiKey
-	if key == "" {
-		key = os.Getenv("NANOGATE_UPSTREAM_API_KEY")
-	}
-	if key == "" {
-		key = upstreamConfig.APIKey
-	}
-	if key == "" && upstreamConfig.KeychainAccount != "" {
-		key, err = securestore.Get(upstreamConfig.KeychainAccount)
-		if err != nil {
-			log.Fatal(err)
-		}
+	upstreams, defaultUpstream, err := resolveUpstreams(cfg, *upstream, *apiKey, os.Getenv("NANOGATE_UPSTREAM_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	dbPath := filepath.Join(cfg.DataDir, "nanogate.db")
@@ -129,7 +112,9 @@ func serve(args []string, openUI bool) {
 		log.Fatalf("no active NanoGate API key found; run `%s`", keygenCommand)
 	}
 
-	h := proxy.NewHandler(baseURL, key, s)
+	h := proxy.NewHandler("", "", s)
+	h.Upstreams = upstreams
+	h.DefaultUpstream = defaultUpstream
 	h.RequireAPIKey = true
 	h.APIKeys = cfg.APIKeys
 	h.Pricing = cfg.Pricing
@@ -141,7 +126,7 @@ func serve(args []string, openUI bool) {
 		h.CacheSimilarity = cfg.Cache.Similarity
 	}
 
-	log.Printf("NanoGate listening on %s; upstream=%s", cfg.Address, baseURL)
+	log.Printf("NanoGate listening on %s; default provider=%s", cfg.Address, defaultUpstream)
 	if err := runServer(cfg.Address, h.Routes(), openUI); err != nil {
 		log.Fatal(err)
 	}
@@ -332,4 +317,6 @@ func printUsage() {
 	fmt.Println("  nanogate stats [-data-dir ./data]")
 	fmt.Println("  nanogate replay [-url URL] [-model gpt-4o-mini] [-prompt text] [-api-key key]")
 	fmt.Println("  nanogate session start|report|end")
+	fmt.Println("  nanogate provider add|update|list|remove|default")
+	fmt.Println("  nanogate reset [-config path] [-data-dir path] [-yes]")
 }

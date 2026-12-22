@@ -14,6 +14,12 @@ func TestRequestHistoryDashboardControlsAndStates(t *testing.T) {
 		`id="requestSearch"`,
 		`id="requestStatus"`,
 		`id="requestCache"`,
+		`id="requestProvider"`,
+		`Provider (exact)`,
+		`<option>BAD_REQUEST</option>`,
+		`<option>NOT_FOUND</option>`,
+		`<option>SERVICE_UNAVAILABLE</option>`,
+		`<th>Provider</th>`,
 		`id="clearRequestFilters"`,
 		`id="previousRequests"`,
 		`id="nextRequests"`,
@@ -29,6 +35,9 @@ func TestRequestHistoryDashboardControlsAndStates(t *testing.T) {
 		`params.set('q', search)`,
 		`params.set('status', status)`,
 		`params.set('cache_status', cache)`,
+		`params.set('provider', provider)`,
+		`escapeHtml(r.provider)`,
+		`['#requestSearch','#requestProvider'].forEach`,
 		`params.set('cursor', requestCursorStack[requestPageIndex])`,
 	} {
 		if !strings.Contains(string(html), expected) {

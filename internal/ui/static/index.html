@@ -22,21 +22,22 @@
     .session-panel h2 { padding:0 0 8px; border:0; }
     .session-meta { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
     progress { width:100%; height:10px; accent-color:var(--accent); }
-    .request-controls { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; padding:12px; }
+    .request-controls { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; padding:12px; }
     .request-controls label { display:flex; flex-direction:column; color:var(--muted); font-size:12px; }
     .request-controls input,.request-controls select { min-width:0; margin:4px 0 0; }
     .request-controls button { width:auto; align-self:end; }
     .request-state { padding:0 12px 10px; }
     .request-table-wrap { overflow-x:auto; }
-    .request-table { min-width:1060px; table-layout:fixed; }
+    .request-table { min-width:1200px; table-layout:fixed; }
     .request-table col:nth-child(1) { width:240px; }
     .request-table col:nth-child(2) { width:150px; }
-    .request-table col:nth-child(3) { width:290px; }
-    .request-table col:nth-child(4) { width:90px; }
-    .request-table col:nth-child(5) { width:190px; }
-    .request-table col:nth-child(6) { width:100px; }
+    .request-table col:nth-child(3) { width:140px; }
+    .request-table col:nth-child(4) { width:270px; }
+    .request-table col:nth-child(5) { width:80px; }
+    .request-table col:nth-child(6) { width:170px; }
+    .request-table col:nth-child(7) { width:100px; }
     .request-table th,.request-table td { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .request-table td:first-child,.request-table td:nth-child(3) { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-variant-numeric:tabular-nums; }
+    .request-table td:first-child,.request-table td:nth-child(4) { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-variant-numeric:tabular-nums; }
     .request-pagination { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px; }
     .request-pagination button { width:auto; min-width:100px; }
     button:disabled { opacity:.5; cursor:default; }
@@ -46,6 +47,7 @@
     input { margin:10px 0; }
     button { width:100%; border:0; border-radius:7px; background:var(--accent); color:#07110c; font-weight:700; padding:10px; cursor:pointer; }
     .danger { color:var(--danger); } .pill { padding:2px 6px; border:1px solid var(--line); border-radius:999px; }
+    @media(max-width:1100px){ .request-controls{grid-template-columns:repeat(3,minmax(0,1fr))} }
     @media(max-width:900px){ .cards{grid-template-columns:repeat(2,1fr)} .grid{grid-template-columns:1fr} }
     @media(max-width:600px){ .request-controls{grid-template-columns:repeat(2,minmax(0,1fr))} }
   </style>
@@ -87,23 +89,35 @@
           <label for="requestStatus">Status code
             <input id="requestStatus" type="number" min="100" max="599" step="1" placeholder="Any status">
           </label>
-          <label for="requestCache">Cache result
+          <label for="requestCache">Cache / result
             <select id="requestCache">
               <option value="">All cache results</option>
               <option>HIT</option>
               <option>SEMANTIC_HIT</option>
               <option>MISS</option>
+              <option>BAD_REQUEST</option>
+              <option>UNAUTHORIZED</option>
+              <option>FORBIDDEN</option>
+              <option>NOT_FOUND</option>
+              <option>TOO_MANY_REQUESTS</option>
+              <option>INTERNAL_SERVER_ERROR</option>
+              <option>BAD_GATEWAY</option>
+              <option>SERVICE_UNAVAILABLE</option>
+              <option>GATEWAY_TIMEOUT</option>
               <option>BLOCKED_LOOP</option>
               <option>BLOCKED_BUDGET</option>
               <option>BLOCKED_BUDGET_UNPRICED</option>
               <option>BUDGET_EXCEEDED_UPSTREAM</option>
             </select>
           </label>
+          <label for="requestProvider">Provider (exact)
+            <input id="requestProvider" type="search" placeholder="Any provider">
+          </label>
           <button id="clearRequestFilters" type="button">Clear filters</button>
         </div>
         <p id="requestState" class="request-state muted" role="status" aria-live="polite">Loading requests...</p>
         <div id="requestTableWrap" class="request-table-wrap" aria-busy="true">
-          <table class="request-table"><colgroup><col><col><col><col><col><col></colgroup><thead><tr><th>Time (UTC)</th><th>Model</th><th>Task / session</th><th>Status</th><th>Cache / result</th><th>Latency</th></tr></thead><tbody id="requestRows"></tbody></table>
+          <table class="request-table"><colgroup><col><col><col><col><col><col><col></colgroup><thead><tr><th>Time (UTC)</th><th>Model</th><th>Provider</th><th>Task / session</th><th>Status</th><th>Cache / result</th><th>Latency</th></tr></thead><tbody id="requestRows"></tbody></table>
         </div>
         <div class="request-pagination">
           <button id="previousRequests" type="button" disabled>Previous</button>
@@ -169,6 +183,7 @@
     function requestFiltersActive() {
       return document.querySelector('#requestSearch').value.trim() !== '' ||
         document.querySelector('#requestStatus').value !== '' ||
+        document.querySelector('#requestProvider').value.trim() !== '' ||
         document.querySelector('#requestCache').value !== '';
     }
     function requestPageURL() {
@@ -176,9 +191,11 @@
       const search = document.querySelector('#requestSearch').value.trim();
       const status = document.querySelector('#requestStatus').value;
       const cache = document.querySelector('#requestCache').value;
+      const provider = document.querySelector('#requestProvider').value.trim();
       if (search) params.set('q', search);
       if (status) params.set('status', status);
       if (cache) params.set('cache_status', cache);
+      if (provider) params.set('provider', provider);
       if (requestCursorStack[requestPageIndex]) {
         params.set('cursor', requestCursorStack[requestPageIndex]);
       }
@@ -229,7 +246,7 @@
     }
     function renderRequests(records) {
       document.querySelector('#requestRows').innerHTML = records.map(r =>
-        '<tr><td title="'+escapeAttribute(r.created_at)+'">'+escapeHtml(r.created_at)+'</td><td title="'+escapeAttribute(r.model)+'">'+escapeHtml(r.model)+'</td><td title="'+escapeAttribute(r.session_id)+'">'+escapeHtml(r.session_id)+'</td><td>'+r.status_code+'</td><td title="'+escapeAttribute(r.cache_status)+'"><span class="pill">'+escapeHtml(r.cache_status)+'</span></td><td>'+r.latency_ms+' ms</td></tr>'
+        '<tr><td title="'+escapeAttribute(r.created_at)+'">'+escapeHtml(r.created_at)+'</td><td title="'+escapeAttribute(r.model)+'">'+escapeHtml(r.model)+'</td><td title="'+escapeAttribute(r.provider)+'">'+escapeHtml(r.provider)+'</td><td title="'+escapeAttribute(r.session_id)+'">'+escapeHtml(r.session_id)+'</td><td>'+r.status_code+'</td><td title="'+escapeAttribute(r.cache_status)+'"><span class="pill">'+escapeHtml(r.cache_status)+'</span></td><td>'+r.latency_ms+' ms</td></tr>'
       ).join('');
     }
     function escapeHtml(value) {
@@ -238,9 +255,11 @@
     function escapeAttribute(value) {
       return escapeHtml(value).replace(/"/g,'&quot;');
     }
-    document.querySelector('#requestSearch').addEventListener('input', () => {
-      clearTimeout(requestSearchTimer);
-      requestSearchTimer = setTimeout(() => loadRequestPage(true), 250);
+    ['#requestSearch','#requestProvider'].forEach(selector => {
+      document.querySelector(selector).addEventListener('input', () => {
+        clearTimeout(requestSearchTimer);
+        requestSearchTimer = setTimeout(() => loadRequestPage(true), 250);
+      });
     });
     ['#requestStatus','#requestCache'].forEach(selector => {
       document.querySelector(selector).addEventListener('change', () => loadRequestPage(true));
@@ -249,6 +268,7 @@
       document.querySelector('#requestSearch').value = '';
       document.querySelector('#requestStatus').value = '';
       document.querySelector('#requestCache').value = '';
+      document.querySelector('#requestProvider').value = '';
       loadRequestPage(true);
     });
     document.querySelector('#previousRequests').addEventListener('click', () => {

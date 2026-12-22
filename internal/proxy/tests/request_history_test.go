@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -116,6 +117,7 @@ func TestRequestHistoryRejectsInvalidFilters(t *testing.T) {
 	for _, query := range []string{
 		"?limit=101",
 		"?status=99",
+		"?provider=" + strings.Repeat("x", 65),
 	} {
 		response := httptest.NewRecorder()
 		request := httptest.NewRequest(http.MethodGet, "/api/requests"+query, nil)
@@ -124,6 +126,31 @@ func TestRequestHistoryRejectsInvalidFilters(t *testing.T) {
 		if response.Code != http.StatusBadRequest {
 			t.Errorf("GET /api/requests%s status = %d, want 400: %s", query, response.Code, response.Body.String())
 		}
+	}
+}
+
+func TestRequestHistoryFiltersByProvider(t *testing.T) {
+	ctx := context.Background()
+	s, err := store.Open(t.TempDir() + "/request-provider.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	for _, provider := range []string{"openai", "claude", "openai"} {
+		if err := s.RecordRequest(ctx, store.RequestLog{
+			SessionID: "session", Model: "test-model", StatusCode: http.StatusOK,
+			Provider: provider, CacheStatus: "MISS",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const key = "provider-filter-key"
+	h := newTestHandler("", "", s)
+	h.APIKeys = []string{key}
+	page := getRequestHistoryPage(t, h.Routes(), key, url.Values{"provider": {"claude"}})
+	if len(page.Requests) != 1 || page.Requests[0].Provider != "claude" {
+		t.Fatalf("provider filter returned %+v, want only claude", page.Requests)
 	}
 }
 

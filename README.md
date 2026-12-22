@@ -69,7 +69,7 @@ Run the guided setup:
 nanogate setup
 ```
 
-Setup asks for your OpenAI-compatible upstream URL and model ID, pricing currency, and provider API key. No provider is preselected. The provider key is entered invisibly and stored in the system keychain; the generated configuration contains only a keychain reference. Setup also creates a NanoGate client key and prints it once. Save that key; clients use it to authenticate to NanoGate. The wizard offers known model prices and supports entering prices in USD or INR.
+Setup is for first-time configuration. It asks for your provider name, OpenAI-compatible provider URL, model ID, pricing currency, and provider API key. The first provider becomes the default. The provider key is entered invisibly and stored in the system keychain; the generated configuration contains only a keychain reference. Setup also creates a NanoGate client key and prints it once. Save that key; clients use it to authenticate to NanoGate. The wizard offers known model prices and supports entering prices in USD or INR. Add more providers later with `nanogate provider add`; you do not need to rerun setup.
 
 CLI headings are bold yellow, labels are bold cyan, and success messages are green when output is an interactive terminal. Guidance is yellow and security warnings are red. Color is disabled when output is redirected, when `TERM=dumb`, or when `NO_COLOR` is set.
 
@@ -265,7 +265,36 @@ Every `/v1/*` request and remote dashboard API request requires a valid NanoGate
 
 ## Configuration and data
 
-The default user configuration and SQLite data live under the operating system's user configuration directory in `nanogate/`. Provider secrets are kept in the system keychain; NanoGate client-key hashes are stored in SQLite. Setup accepts `-config path` to use another config location; `nanogate start -config path` starts from that file.
+The installed CLI keeps its configuration and SQLite data under the operating system's user configuration directory in `nanogate/`. Provider secrets are kept in the system keychain; NanoGate client-key hashes are stored in SQLite. Setup accepts `-config path` to use another config location and stores its data beside that config.
+
+### Providers
+
+Setup configures your first (default) provider. Add other providers later without replacing the rest of the configuration. If you omit the name or URL, the CLI prompts for it:
+
+```bash
+nanogate provider add
+nanogate provider add -name claude -url https://api.anthropic.com
+nanogate provider list
+nanogate provider default -name claude
+```
+
+Adding or rotating a provider prompts for its API key with hidden input and stores the key in the system keychain. The configuration stores only a keychain reference. Update or remove providers with `nanogate provider update -name claude -url URL`, `nanogate provider update -name claude -rotate-key`, and `nanogate provider remove -name claude`. Rename a provider with `nanogate provider update -name default -new-name krutrim`; renaming the default also updates the configured default. Use `nanogate provider default -name NAME` to change the default. Older configurations continue to use their first configured provider unless a default has been set.
+
+NanoGate routes chat-completion requests to the default provider unless the client selects one with `X-NanoGate-Provider`. The routing header is consumed by NanoGate and is not forwarded. `/v1/models` keeps its existing local default-model response.
+
+```bash
+curl http://127.0.0.1:8080/v1/chat/completions \
+  -H "Authorization: Bearer $NANOGATE_API_KEY" \
+  -H "X-NanoGate-Provider: claude" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":"Say hello"}]}'
+```
+
+An unrecognized provider name returns `400 unknown_provider`; NanoGate does not silently fall back. If NanoGate cannot reach a configured provider, it returns `503 upstream_error`; provider HTTP responses are passed through. The dashboard records the configured provider name and supports filtering request history by exact provider name (case-insensitive). API keys are not included in request history or dashboard data. Claude is supported through its OpenAI-compatible endpoint; native Anthropic Messages API support is not included.
+
+### Resetting NanoGate
+
+To intentionally start over, stop NanoGate and run `nanogate reset`. After you type `RESET` to confirm, this removes the configuration, local database (including request history, sessions, budgets, cache, and client keys), and provider credentials referenced by that configuration. Run `nanogate setup` afterward to configure NanoGate again. Reset is never automatic: upgrades preserve existing data and migrate the database as needed. To reset only the source-checkout profile, specify `-config ./nanogate/dev/config.yaml`.
 
 The `serve` command remains available for development and manual configuration:
 
@@ -282,15 +311,13 @@ Use the printed NanoGate key in client requests as `Authorization: Bearer <key>`
 
 ## Development and releases
 
-If NanoGate has not been configured on this machine, run `go run ./cmd/nanogate setup` once before starting the development server. The development server uses its own database, so create its client key once as well:
+The source checkout uses a separate, gitignored development profile at `nanogate/dev/config.yaml` with its database in `nanogate/dev/data`. This does not read or modify the installed CLI's config or database, and its commands do not inherit `NANOGATE_UPSTREAM_API_KEY`. Create it once:
 
 ```bash
-go run ./cmd/nanogate keygen -name dev -data-dir ./.nanogate-dev
+make dev-setup
 ```
 
-Save the printed key and use it in the client configured to use the development server.
-
-Run the Homebrew installation and the source checkout side by side without sharing a port or request database:
+This prompts for a provider and prints a NanoGate client key. Save the key for requests to the development server. Run the installed CLI and source checkout side by side without sharing config or data:
 
 ```bash
 # Terminal 1: Homebrew installation
@@ -300,7 +327,7 @@ nanogate start
 make dev
 ```
 
-The Homebrew dashboard opens at `http://127.0.0.1:8080/ui`; the development dashboard opens at `http://127.0.0.1:8082/ui`. Development data is stored in the gitignored `.nanogate-dev/` directory. Use the same `-data-dir ./.nanogate-dev` option for development task-session commands.
+The Homebrew dashboard opens at `http://127.0.0.1:8080/ui`; the development dashboard opens at `http://127.0.0.1:8082/ui`. Development config and data are stored under the gitignored `nanogate/dev/` directory. Add development providers interactively with `NANOGATE_UPSTREAM_API_KEY= go run ./cmd/nanogate provider add -config ./nanogate/dev/config.yaml`, or pass `-name` and `-url`. Provider credentials use distinct keychain entries; `make dev-reset` removes only credentials referenced by the development profile.
 
 ```bash
 go test ./...

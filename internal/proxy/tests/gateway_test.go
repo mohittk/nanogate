@@ -79,6 +79,85 @@ func TestChatCompletionProxiesRequest(t *testing.T) {
 	}
 }
 
+func TestChatCompletionReturnsServiceUnavailableWhenUpstreamCannotBeReached(t *testing.T) {
+	upstream := httptest.NewServer(http.NotFoundHandler())
+	upstreamURL := upstream.URL
+	upstream.Close()
+
+	s, err := store.Open(t.TempDir() + "/unavailable-upstream.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	h := newTestHandler(upstreamURL, "", s)
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions",
+		strings.NewReader(`{"model":"test","messages":[{"role":"user","content":"hello"}]}`))
+	rec := httptest.NewRecorder()
+	h.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "upstream_error") {
+		t.Fatalf("response does not identify an upstream error: %s", rec.Body.String())
+	}
+	requests, err := s.RecentRequests(req.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(requests) != 1 || requests[0].StatusCode != http.StatusServiceUnavailable ||
+		requests[0].CacheStatus != "SERVICE_UNAVAILABLE" {
+		t.Fatalf("unavailable request history = %+v", requests)
+	}
+}
+
+func TestUpstreamErrorsAreLabeledByStatus(t *testing.T) {
+	tests := []struct {
+		name        string
+		status      int
+		cacheStatus string
+	}{
+		{name: "bad request", status: http.StatusBadRequest, cacheStatus: "BAD_REQUEST"},
+		{name: "not found", status: http.StatusNotFound, cacheStatus: "NOT_FOUND"},
+		{name: "internal server error", status: http.StatusInternalServerError, cacheStatus: "INTERNAL_SERVER_ERROR"},
+		{name: "bad gateway", status: http.StatusBadGateway, cacheStatus: "BAD_GATEWAY"},
+		{name: "service unavailable", status: http.StatusServiceUnavailable, cacheStatus: "SERVICE_UNAVAILABLE"},
+		{name: "unknown status", status: 599, cacheStatus: "HTTP_599"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(test.status)
+				_, _ = io.WriteString(w, `{"error":{"message":"provider error"}}`)
+			}))
+			defer upstream.Close()
+
+			s, err := store.Open(t.TempDir() + "/upstream-error.db")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			h := newTestHandler(upstream.URL, "", s)
+			req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions",
+				strings.NewReader(`{"model":"test","messages":[{"role":"user","content":"hello"}]}`))
+			rec := httptest.NewRecorder()
+			h.Routes().ServeHTTP(rec, req)
+
+			if rec.Code != test.status {
+				t.Fatalf("status = %d, want %d: %s", rec.Code, test.status, rec.Body.String())
+			}
+			requests, err := s.RecentRequests(req.Context(), 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(requests) != 1 || requests[0].StatusCode != test.status ||
+				requests[0].CacheStatus != test.cacheStatus {
+				t.Fatalf("request history = %+v, want result %s", requests, test.cacheStatus)
+			}
+		})
+	}
+}
+
 func TestChatCompletionRequiresModel(t *testing.T) {
 	h := newTestHandler("http://127.0.0.1:1", "", nil)
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"messages":[]}`))

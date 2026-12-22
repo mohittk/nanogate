@@ -101,6 +101,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		`CREATE INDEX IF NOT EXISTS idx_request_logs_session_id ON request_logs(session_id, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_request_logs_status_id ON request_logs(status_code, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_request_logs_cache_id ON request_logs(cache_status, id DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_request_logs_provider_id ON request_logs(provider, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_circuit_events_created ON circuit_events(created_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_semantic_cache_model ON semantic_cache(model)`,
 	}
@@ -321,6 +322,7 @@ type RequestRecord struct {
 type RequestFilters struct {
 	Search      string
 	StatusCode  *int
+	Provider    string
 	CacheStatus string
 	Cursor      int64
 	Limit       int
@@ -473,6 +475,10 @@ func (s *Store) RequestsPage(ctx context.Context, sessionID string, filters Requ
 	if filters.StatusCode != nil {
 		conditions = append(conditions, `status_code = ?`)
 		args = append(args, *filters.StatusCode)
+	}
+	if filters.Provider != "" {
+		conditions = append(conditions, `lower(COALESCE(provider,'')) = lower(?)`)
+		args = append(args, filters.Provider)
 	}
 	if filters.CacheStatus != "" {
 		conditions = append(conditions, `lower(COALESCE(cache_status,'')) = lower(?)`)

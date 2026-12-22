@@ -9,16 +9,17 @@ import (
 )
 
 type Config struct {
-	Address       string                           `yaml:"address"`
-	DataDir       string                           `yaml:"data_dir"`
-	DefaultModel  string                           `yaml:"default_model"`
-	APIKeys       []string                         `yaml:"api_keys"`
-	Upstreams     []Upstream                       `yaml:"upstreams"`
-	Pricing       map[string]firewall.ModelPricing `yaml:"pricing"`
-	ExchangeRates ExchangeRates                    `yaml:"exchange_rates"`
-	Circuit       Circuit                          `yaml:"circuit"`
-	PII           PII                              `yaml:"pii"`
-	Cache         Cache                            `yaml:"cache"`
+	Address         string                           `yaml:"address"`
+	DataDir         string                           `yaml:"data_dir"`
+	DefaultModel    string                           `yaml:"default_model"`
+	DefaultUpstream string                           `yaml:"default_upstream,omitempty"`
+	APIKeys         []string                         `yaml:"api_keys"`
+	Upstreams       []Upstream                       `yaml:"upstreams"`
+	Pricing         map[string]firewall.ModelPricing `yaml:"pricing"`
+	ExchangeRates   ExchangeRates                    `yaml:"exchange_rates"`
+	Circuit         Circuit                          `yaml:"circuit"`
+	PII             PII                              `yaml:"pii"`
+	Cache           Cache                            `yaml:"cache"`
 }
 
 type Upstream struct {
@@ -26,6 +27,20 @@ type Upstream struct {
 	BaseURL         string `yaml:"base_url"`
 	APIKey          string `yaml:"api_key,omitempty"`
 	KeychainAccount string `yaml:"keychain_account,omitempty"`
+}
+
+func ValidateUpstreamName(name string) error {
+	if len(name) < 1 || len(name) > 64 {
+		return fmt.Errorf("upstream name must be between 1 and 64 characters")
+	}
+	for index, char := range name {
+		valid := char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' ||
+			char >= '0' && char <= '9' || index > 0 && (char == '.' || char == '_' || char == '-')
+		if !valid {
+			return fmt.Errorf("upstream name must start with a letter or number and contain only letters, numbers, '.', '_' or '-'")
+		}
+	}
+	return nil
 }
 
 type ExchangeRates struct {
