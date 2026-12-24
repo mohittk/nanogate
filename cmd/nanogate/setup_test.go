@@ -96,3 +96,47 @@ func TestWriteConfigCreatesPrivateFile(t *testing.T) {
 		t.Fatalf("config permissions = %o, want 600", info.Mode().Perm())
 	}
 }
+
+func TestDataDirForConfigPathIsNextToConfig(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "nanogate", "dev", "config.yaml")
+	want := filepath.Join(filepath.Dir(configPath), "data")
+	if got := dataDirForConfigPath(configPath); got != want {
+		t.Fatalf("data directory for %q = %q, want %q", configPath, got, want)
+	}
+}
+
+func TestSetupStartCommandMatchesConfiguredProfile(t *testing.T) {
+	tests := []struct {
+		name           string
+		configPath     string
+		explicitConfig bool
+		buildVersion   string
+		want           string
+	}{
+		{
+			name:         "installed",
+			buildVersion: "1.0.0",
+			want:         "nanogate start",
+		},
+		{
+			name:         "source default profile",
+			buildVersion: "dev",
+			want:         "go run ./cmd/nanogate start",
+		},
+		{
+			name:           "source development profile",
+			configPath:     "./nanogate/dev/config.yaml",
+			explicitConfig: true,
+			buildVersion:   "dev",
+			want:           "make dev",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := setupStartCommand(test.configPath, test.explicitConfig, test.buildVersion)
+			if got != test.want {
+				t.Fatalf("setupStartCommand() = %q, want %q", got, test.want)
+			}
+		})
+	}
+}

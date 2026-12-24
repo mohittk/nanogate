@@ -2,8 +2,6 @@ package main
 
 import (
 	"bufio"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -43,20 +41,33 @@ func setup(args []string) {
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		log.Fatalf("inspect configuration path: %v", err)
 	}
-	previousAccount := ""
+	var previousAccounts []string
 	if *force {
-		if previousConfig, loadErr := config.Load(path); loadErr == nil && len(previousConfig.Upstreams) > 0 {
-			previousAccount = previousConfig.Upstreams[0].KeychainAccount
+		if previousConfig, loadErr := config.Load(path); loadErr == nil {
+			seenAccounts := make(map[string]bool)
+			for _, upstream := range previousConfig.Upstreams {
+				if upstream.KeychainAccount != "" && !seenAccounts[upstream.KeychainAccount] {
+					previousAccounts = append(previousAccounts, upstream.KeychainAccount)
+					seenAccounts[upstream.KeychainAccount] = true
+				}
+			}
 		}
 	}
 
 	reader := bufio.NewReader(os.Stdin)
-	baseURL, err := promptLine(reader, os.Stdout, "OpenAI-compatible upstream base URL (omit /v1)", "")
+	providerName, err := promptLine(reader, os.Stdout, "First provider name (used for routing, e.g. krutrim)", "")
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := config.ValidateUpstreamName(providerName); err != nil {
+		log.Fatal(err)
+	}
+	baseURL, err := promptLine(reader, os.Stdout, "First provider's OpenAI-compatible API base URL (omit /v1)", "")
 	if err != nil {
 		log.Fatal(err)
 	}
 	if strings.TrimSpace(baseURL) == "" {
-		log.Fatal("upstream base URL is required")
+		log.Fatal("provider base URL is required")
 	}
 	baseURL, err = normalizeUpstreamBaseURL(baseURL)
 	if err != nil {
@@ -74,13 +85,10 @@ func setup(args []string) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	appDir, err := defaultAppDir()
-	if err != nil {
-		log.Fatal(err)
-	}
-	cfg.DataDir = filepath.Join(appDir, "data")
+	cfg.DataDir = dataDirForConfigPath(path)
 	cfg.DefaultModel = model
-	cfg.Upstreams = []config.Upstream{{Name: "default", BaseURL: baseURL}}
+	cfg.DefaultUpstream = providerName
+	cfg.Upstreams = []config.Upstream{{Name: providerName, BaseURL: baseURL}}
 
 	if err := configureModelPricing(reader, os.Stdout, &cfg, model); err != nil {
 		log.Fatal(err)
@@ -90,11 +98,10 @@ func setup(args []string) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	accountBytes := make([]byte, 8)
-	if _, err := rand.Read(accountBytes); err != nil {
-		log.Fatalf("create keychain reference: %v", err)
+	account, err := newUpstreamKeychainAccount()
+	if err != nil {
+		log.Fatal(err)
 	}
-	account := "upstream-" + hex.EncodeToString(accountBytes)
 	if err := securestore.Set(account, apiKey); err != nil {
 		log.Fatal(err)
 	}
@@ -128,9 +135,11 @@ func setup(args []string) {
 	if err := s.Close(); err != nil {
 		log.Fatalf("configuration and NanoGate client key were saved, but could not close the data store: %v", err)
 	}
-	if previousAccount != "" && previousAccount != account {
-		if err := securestore.Delete(previousAccount); err != nil {
-			log.Printf("could not remove replaced keychain credential: %v", err)
+	for _, previousAccount := range previousAccounts {
+		if previousAccount != account {
+			if err := securestore.Delete(previousAccount); err != nil {
+				log.Printf("could not remove replaced keychain credential: %v", err)
+			}
 		}
 	}
 
@@ -138,7 +147,8 @@ func setup(args []string) {
 	fmt.Println("The provider API key is stored in your system keychain, not in the configuration file.")
 	fmt.Printf("%s: %s\n", cliLabel("NanoGate client API key (copy now; only its hash is stored)"), clientKey)
 	fmt.Println("Use this key in your client as its API key; NanoGate receives it as a Bearer token.")
-	fmt.Printf("Run `%s` to launch NanoGate and open the dashboard.\n", commandForBuild("start", version))
+	fmt.Printf("Run `%s` to launch NanoGate and open the dashboard.\n",
+		setupStartCommand(path, *configPath != "", version))
 }
 
 func configureModelPricing(reader *bufio.Reader, output io.Writer, cfg *config.Config, model string) error {
@@ -228,17 +238,17 @@ func promptUpstreamKey(output io.Writer) (string, error) {
 		return key, nil
 	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		return "", errors.New("setup needs a terminal for hidden key entry; alternatively set NANOGATE_UPSTREAM_API_KEY")
+		return "", errors.New("provider key entry needs a terminal; alternatively set NANOGATE_UPSTREAM_API_KEY")
 	}
-	_, _ = fmt.Fprint(output, "Upstream API key (input hidden): ")
+	_, _ = fmt.Fprint(output, cliLabel("Provider API key (input hidden): "))
 	password, err := term.ReadPassword(int(os.Stdin.Fd()))
 	_, _ = fmt.Fprintln(output)
 	if err != nil {
-		return "", fmt.Errorf("read upstream API key: %w", err)
+		return "", fmt.Errorf("read provider API key: %w", err)
 	}
 	key := strings.TrimSpace(string(password))
 	if key == "" {
-		return "", errors.New("upstream API key cannot be empty")
+		return "", errors.New("provider API key cannot be empty")
 	}
 	return key, nil
 }
@@ -246,10 +256,10 @@ func promptUpstreamKey(output io.Writer) (string, error) {
 func normalizeUpstreamBaseURL(raw string) (string, error) {
 	parsed, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || parsed.User != nil {
-		return "", errors.New("upstream URL must be an http or https base URL without embedded credentials")
+		return "", errors.New("provider URL must be an http or https base URL without embedded credentials")
 	}
 	if parsed.RawQuery != "" || parsed.Fragment != "" {
-		return "", errors.New("upstream base URL must not include a query or fragment")
+		return "", errors.New("provider base URL must not include a query or fragment")
 	}
 	if strings.TrimRight(parsed.Path, "/") == "/v1" {
 		parsed.Path = ""
@@ -318,6 +328,23 @@ func defaultConfigPath() (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, "config.yaml"), nil
+}
+
+func dataDirForConfigPath(configPath string) string {
+	return filepath.Join(filepath.Dir(configPath), "data")
+}
+
+func setupStartCommand(configPath string, explicitConfig bool, buildVersion string) string {
+	if buildVersion != "dev" {
+		return commandForBuild("start", buildVersion)
+	}
+	if !explicitConfig {
+		return "go run ./cmd/nanogate start"
+	}
+	if filepath.Clean(configPath) == filepath.Join("nanogate", "dev", "config.yaml") {
+		return "make dev"
+	}
+	return fmt.Sprintf("go run ./cmd/nanogate start -config %q", configPath)
 }
 
 func configuredDataDir() (string, error) {

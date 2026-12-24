@@ -50,6 +50,31 @@ func TestStatsAndKeyGenerationRecord(t *testing.T) {
 	}
 }
 
+func TestRequestsPageFiltersByProvider(t *testing.T) {
+	s, err := Open(t.TempDir() + "/provider-filter.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+
+	for _, provider := range []string{"openai", "claude"} {
+		if err := s.RecordRequest(ctx, RequestLog{
+			SessionID: "session", Model: "test-model", StatusCode: 200,
+			Provider: provider, CacheStatus: "MISS",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, err := s.RequestsPage(ctx, "", RequestFilters{Provider: "CLAUDE", Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Requests) != 1 || page.Requests[0].Provider != "claude" {
+		t.Fatalf("provider filter returned %+v, want only claude", page.Requests)
+	}
+}
+
 func TestHasActiveVirtualKeysIgnoresEndedTaskKeys(t *testing.T) {
 	s, err := Open(t.TempDir() + "/active-keys.db")
 	if err != nil {

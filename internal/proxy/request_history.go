@@ -41,6 +41,10 @@ func parseRequestFilters(values url.Values) (store.RequestFilters, error) {
 		}
 		filters.StatusCode = &status
 	}
+	filters.Provider = strings.TrimSpace(values.Get("provider"))
+	if len(filters.Provider) > 64 {
+		return filters, fmt.Errorf("provider must be at most 64 characters")
+	}
 	filters.CacheStatus = strings.TrimSpace(values.Get("cache_status"))
 	if len(filters.CacheStatus) > 64 {
 		return filters, fmt.Errorf("cache_status must be at most 64 characters")

@@ -28,6 +28,8 @@ import (
 type Handler struct {
 	UpstreamBaseURL string
 	UpstreamAPIKey  string
+	Upstreams       map[string]NamedUpstream
+	DefaultUpstream string
 	Store           *store.Store
 	Client          *http.Client
 	LoopDetector    *firewall.LoopDetector
@@ -43,6 +45,12 @@ type Handler struct {
 	PIIEnabled      bool
 }
 
+type NamedUpstream struct {
+	Name    string
+	BaseURL string
+	APIKey  string
+}
+
 type taskSessionContextKey struct{}
 type socketPeerContextKey struct{}
 
@@ -50,6 +58,7 @@ func NewHandler(upstreamBaseURL, upstreamAPIKey string, s *store.Store) *Handler
 	return &Handler{
 		UpstreamBaseURL: strings.TrimRight(upstreamBaseURL, "/"),
 		UpstreamAPIKey:  upstreamAPIKey,
+		DefaultUpstream: "default",
 		Store:           s,
 		Client:          &http.Client{Timeout: 10 * time.Minute},
 		LoopDetector:    firewall.NewLoopDetector(60*time.Second, 3, 120*time.Second, 10, 0.92),
@@ -299,6 +308,12 @@ func (h *Handler) sessionReport(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
+	upstream, ok := h.selectUpstream(r.Header.Get("X-NanoGate-Provider"))
+	if !ok {
+		writeAPIError(w, http.StatusBadRequest, "unknown_provider", "unknown provider name")
+		return
+	}
+	providerName := upstream.Name
 	body, err := io.ReadAll(io.LimitReader(r.Body, 16<<20))
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "could not read request")
@@ -362,7 +377,7 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 		}
 		h.recordRequest(r.Context(), store.RequestLog{
 			SessionID: sessionID, Model: req.Model, StatusCode: http.StatusTooManyRequests,
-			Provider: h.UpstreamBaseURL, CacheStatus: "BLOCKED_LOOP",
+			Provider: providerName, CacheStatus: "BLOCKED_LOOP",
 			LatencyMS: time.Since(start).Milliseconds(), UsageSource: "none",
 		})
 		w.Header().Set("Content-Type", "application/json")
@@ -408,7 +423,7 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 	recordBudgetBlocked := func(cacheStatus string, statusCode, tokens int) {
 		h.recordRequest(r.Context(), store.RequestLog{
 			SessionID: sessionID, Model: req.Model, StatusCode: statusCode,
-			Provider: h.UpstreamBaseURL, CacheStatus: cacheStatus,
+			Provider: providerName, CacheStatus: cacheStatus,
 			InputTokens: tokens, LatencyMS: time.Since(start).Milliseconds(),
 			UsageSource: "estimated",
 		})
@@ -476,7 +491,8 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 	var cacheIdentity cache.RequestIdentity
 	var cacheQueryVector [256]float32
 	if cacheCandidate {
-		cacheIdentity, err = cache.IdentifyRequest(req.Model, h.UpstreamBaseURL, cacheNamespace(r, redactPII), body)
+		cacheIdentity, err = cache.IdentifyRequest(req.Model,
+			upstream.Name+":"+upstream.BaseURL, cacheNamespace(r, redactPII), body)
 		if err != nil {
 			if reservation != nil {
 				h.BudgetTracker.Release(reservation)
@@ -505,7 +521,7 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 				}
 				if err := h.Store.RecordRequest(r.Context(), store.RequestLog{
 					SessionID: sessionID, Model: req.Model, StatusCode: http.StatusOK,
-					Provider: h.UpstreamBaseURL, CacheStatus: "HIT", CostKnown: pricingKnown,
+					Provider: providerName, CacheStatus: "HIT", CostKnown: pricingKnown,
 					UsageSource: "none",
 					LatencyMS:   time.Since(start).Milliseconds(),
 				}); err != nil {
@@ -539,7 +555,7 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 					}
 					if err := h.Store.RecordRequest(r.Context(), store.RequestLog{
 						SessionID: sessionID, Model: req.Model, StatusCode: http.StatusOK,
-						Provider: h.UpstreamBaseURL, CacheStatus: "SEMANTIC_HIT", CostKnown: pricingKnown,
+						Provider: providerName, CacheStatus: "SEMANTIC_HIT", CostKnown: pricingKnown,
 						UsageSource: "none",
 						LatencyMS:   time.Since(start).Milliseconds(),
 					}); err != nil {
@@ -556,7 +572,7 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 	costKnown := pricingKnown
 	usageSource := "estimated"
 	requestCacheStatus := "MISS"
-	upstreamURL := h.UpstreamBaseURL + "/v1/chat/completions"
+	upstreamURL := upstream.BaseURL + "/v1/chat/completions"
 	upstreamContext, cancelUpstream := context.WithCancel(r.Context())
 	defer cancelUpstream()
 	outReq, err := http.NewRequestWithContext(upstreamContext, http.MethodPost, upstreamURL, bytes.NewReader(body))
@@ -566,8 +582,8 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 	copyHeaders(outReq.Header, r.Header)
 	outReq.Header.Set("Content-Type", "application/json")
-	if h.UpstreamAPIKey != "" {
-		outReq.Header.Set("Authorization", "Bearer "+h.UpstreamAPIKey)
+	if upstream.APIKey != "" {
+		outReq.Header.Set("Authorization", "Bearer "+upstream.APIKey)
 	}
 
 	resp, err := h.Client.Do(outReq)
@@ -579,18 +595,21 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 			costKnown = pricingKnown
 		}
 		h.recordRequest(r.Context(), store.RequestLog{
-			SessionID: sessionID, Model: req.Model, StatusCode: http.StatusBadGateway,
-			Provider: h.UpstreamBaseURL, CacheStatus: "MISS",
+			SessionID: sessionID, Model: req.Model, StatusCode: http.StatusServiceUnavailable,
+			Provider: providerName, CacheStatus: resultForHTTPStatus(http.StatusServiceUnavailable),
 			InputTokens: inputTokens, EstimatedCostUSD: estimatedCost,
 			CostKnown: costKnown, UsageSource: "estimated", LatencyMS: time.Since(start).Milliseconds(),
 		})
-		writeAPIError(w, http.StatusBadGateway, "upstream_error", err.Error())
+		writeAPIError(w, http.StatusServiceUnavailable, "upstream_error", err.Error())
 		return
 	}
 	defer resp.Body.Close()
 	copyResponseHeaders(w.Header(), resp.Header)
 
 	status := resp.StatusCode
+	if status >= http.StatusBadRequest {
+		requestCacheStatus = resultForHTTPStatus(status)
+	}
 	if req.Stream && resp.StatusCode == http.StatusOK {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
@@ -628,7 +647,7 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 			}
 			h.recordRequest(r.Context(), store.RequestLog{
 				SessionID: sessionID, Model: req.Model, StatusCode: http.StatusBadGateway,
-				Provider: h.UpstreamBaseURL, CacheStatus: "MISS",
+				Provider: providerName, CacheStatus: resultForHTTPStatus(http.StatusBadGateway),
 				InputTokens: inputTokens, EstimatedCostUSD: estimatedCost,
 				CostKnown: costKnown, UsageSource: "estimated", LatencyMS: time.Since(start).Milliseconds(),
 			})
@@ -652,7 +671,7 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 				reservation = nil
 				h.recordRequest(r.Context(), store.RequestLog{
 					SessionID: sessionID, Model: req.Model, StatusCode: http.StatusTooManyRequests,
-					Provider: h.UpstreamBaseURL, CacheStatus: "BUDGET_EXCEEDED_UPSTREAM",
+					Provider: providerName, CacheStatus: "BUDGET_EXCEEDED_UPSTREAM",
 					InputTokens: promptTokens, OutputTokens: completionTokens,
 					EstimatedCostUSD: estimatedCost, CostKnown: true, UsageSource: usageSource,
 					LatencyMS: time.Since(start).Milliseconds(),
@@ -680,7 +699,7 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 	if h.Store != nil {
 		if err := h.Store.RecordRequest(r.Context(), store.RequestLog{
 			SessionID: sessionID, Model: req.Model, StatusCode: status,
-			Provider: h.UpstreamBaseURL, CacheStatus: requestCacheStatus,
+			Provider: providerName, CacheStatus: requestCacheStatus,
 			InputTokens: promptTokens, OutputTokens: completionTokens,
 			EstimatedCostUSD: estimatedCost, CostKnown: costKnown, UsageSource: usageSource,
 			LatencyMS: time.Since(start).Milliseconds(),
@@ -697,6 +716,14 @@ func (h *Handler) recordRequest(ctx context.Context, args store.RequestLog) {
 	if err := h.Store.RecordRequest(ctx, args); err != nil {
 		slog.Error("record request", "error", err)
 	}
+}
+
+func resultForHTTPStatus(status int) string {
+	statusText := http.StatusText(status)
+	if statusText == "" {
+		return "HTTP_" + strconv.Itoa(status)
+	}
+	return strings.ToUpper(strings.NewReplacer(" ", "_", "-", "_", "'", "").Replace(statusText))
 }
 
 type streamResult struct {
@@ -1188,13 +1215,38 @@ func copyHeaders(dst, src http.Header) {
 	for key, values := range src {
 		if strings.EqualFold(key, "Authorization") ||
 			strings.EqualFold(key, "Content-Length") ||
-			strings.EqualFold(key, "Host") {
+			strings.EqualFold(key, "Host") ||
+			strings.EqualFold(key, "X-NanoGate-Provider") {
 			continue
 		}
 		for _, value := range values {
 			dst.Add(key, value)
 		}
 	}
+}
+
+func (h *Handler) selectUpstream(name string) (NamedUpstream, bool) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = strings.TrimSpace(h.DefaultUpstream)
+	}
+	if name == "" {
+		name = "default"
+	}
+	if upstream, ok := h.Upstreams[name]; ok {
+		if upstream.Name == "" {
+			upstream.Name = name
+		}
+		return upstream, true
+	}
+	if len(h.Upstreams) == 0 && name == "default" {
+		return NamedUpstream{
+			Name:    "default",
+			BaseURL: h.UpstreamBaseURL,
+			APIKey:  h.UpstreamAPIKey,
+		}, true
+	}
+	return NamedUpstream{}, false
 }
 
 func copyResponseHeaders(dst, src http.Header) {
